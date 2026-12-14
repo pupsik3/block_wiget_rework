@@ -71,6 +71,7 @@ document.querySelector('#sidebar-tools').innerHTML = `
 
 const scene = document.querySelector('.section');
 const editor = document.querySelector('.editor');
+const canvasPage = editor.querySelector('.page');
 const objects = new Map([...document.querySelectorAll('[data-object]')]
   .map(element => [element.dataset.object, element]));
 const toolbar = document.querySelector('#selection-toolbar');
@@ -662,6 +663,14 @@ function syncTextStyleLabel(widget) {
   label.parentElement.setAttribute('aria-label', style);
 }
 
+function resizeBounds(space) {
+  const page = canvasPage.getBoundingClientRect();
+  const topLeft = space.point(page.left, page.top);
+  // The canvas also includes the empty workspace below the page.
+  const bottomRight = space.point(page.right, editor.getBoundingClientRect().bottom);
+  return { left: topLeft.x, top: topLeft.y, right: bottomRight.x, bottom: bottomRight.y };
+}
+
 function renderSelection(magneticLines = '') {
   const dragging = Boolean(gesture?.started);
   const widget = parentOf(selected) === 'block' ? objects.get(selected) : null;
@@ -670,8 +679,12 @@ function renderSelection(magneticLines = '') {
     const surface = editor.getBoundingClientRect();
     const target = objects.get(selected).getBoundingClientRect();
     const scale = surface.width / editor.clientWidth;
+    const toolbarGap = 6;
+    const spaceAbove = (target.top - canvasPage.getBoundingClientRect().top) / scale;
+    const below = spaceAbove < toolbar.offsetHeight + toolbarGap;
+    toolbar.toggleAttribute('data-below-edge', below);
     toolbar.style.left = `${(target.left - surface.left) / scale}px`;
-    toolbar.style.top = `${(target.top - surface.top) / scale - 6}px`;
+    toolbar.style.top = `${(target.top - surface.top) / scale + (below ? toolbarGap : -toolbarGap)}px`;
   }
   if (!widget || dragging) resizeHitArea.remove();
   for (const handle of guideHandles) handle.hidden = selected !== 'block' || dragging;
@@ -681,6 +694,14 @@ function renderSelection(magneticLines = '') {
     const space = blockSpace(block);
     const rect = space.rect(widget);
     for (const [key, value] of Object.entries(rect)) resizeHitArea.style.setProperty(`--resize-hit-${key}`, `${value}px`);
+    const bounds = resizeBounds(space);
+    const clip = {
+      top: bounds.top - rect.y,
+      right: rect.x + rect.width - bounds.right,
+      bottom: rect.y + rect.height - bounds.bottom,
+      left: bounds.left - rect.x,
+    };
+    for (const [key, value] of Object.entries(clip)) resizeHitArea.style.setProperty(`--resize-clip-${key}`, `${value}px`);
     if (!resizeHitArea.isConnected) block.append(resizeHitArea);
     marks.innerHTML = spacingLines(widget, rect, space) + magneticLines;
     syncTextStyleLabel(widget);
@@ -1012,11 +1033,11 @@ function restoreResize(widget, resize) {
   widget.toggleAttribute('data-resized', resize.resized);
 }
 
-function resizeAnchor(start, size, direction, limit) {
+function resizeAnchor(start, size, direction, min, max) {
   const fraction = (1 - direction) / 2;
   const position = start + size * fraction;
-  const before = position - Math.min(0, start);
-  const after = Math.max(limit, start + size) - position;
+  const before = position - Math.min(min, start);
+  const after = Math.max(max, start + size) - position;
   const maxSize = direction < 0 ? before : direction > 0 ? after : 2 * Math.min(before, after);
   return { position, fraction, maxSize };
 }
@@ -1038,8 +1059,9 @@ function moveResize(space, cursor, event) {
   const [horizontal, vertical] = resizeDirections[direction];
   const dx = (cursor.x - point.x) * horizontal;
   const dy = (cursor.y - point.y) * vertical;
-  const x = resizeAnchor(origin.x, origin.width, horizontal, space.width);
-  const y = resizeAnchor(origin.y, origin.height, vertical, space.height);
+  const bounds = resizeBounds(space);
+  const x = resizeAnchor(origin.x, origin.width, horizontal, bounds.left, bounds.right);
+  const y = resizeAnchor(origin.y, origin.height, vertical, bounds.top, bounds.bottom);
   const scalingText = Boolean(text && (event.ctrlKey || event.metaKey));
   const proportional = widget.dataset.widgetType === 'image' || scalingText;
   const maxFactor = Math.min(x.maxSize / origin.width, y.maxSize / origin.height);
@@ -1089,7 +1111,7 @@ function moveResize(space, cursor, event) {
         y: `${y.position - height * y.fraction}px`,
         width: `${width}px`,
         height: text && !scalingText && horizontal && !vertical ? 'auto' : `${height}px`,
-        'bottom-limit': `${Math.max(space.height, origin.y + origin.height)}px`,
+        'bottom-limit': `${Math.max(bounds.bottom, origin.y + origin.height)}px`,
       };
       for (const [key, value] of Object.entries(text?.metrics ?? {})) properties[key] = `${value * (fontSize / initialFont)}px`;
       if (text) properties['font-size'] = `${fontSize}px`;
@@ -1262,6 +1284,7 @@ function fitStage() {
   viewport.style.height = `${height}px`;
   stage.style.height = `${height / scale}px`;
   stage.style.transform = `scale(${scale})`;
+  if (selected && !gesture) renderSelection();
 }
 
 window.addEventListener('resize', fitStage);
