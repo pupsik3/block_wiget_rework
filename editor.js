@@ -145,15 +145,15 @@ function spacingLine(edge, x, y, length, showLabel, percentOf = 0) {
 const blockIndicators = ['top', 'left', 'right', 'bottom']
   .map(side => `<span class="handle ${side}"></span>`).join('');
 
-function alignmentOffsets(rect, bounds) {
-  const fromRight = rect.x + rect.width / 2 > bounds.width / 2;
+function alignmentOffsets(widget, rect, bounds) {
+  const fromRight = widget.dataset.horizontalAnchor === 'right';
   return { fromRight, x: fromRight ? bounds.width - rect.x - rect.width : rect.x, y: rect.y };
 }
 
-function spacingLines(rect, bounds, { showLabels = false, percentages = false } = {}) {
+function spacingLines(widget, rect, bounds, { showLabels = false, percentages = false } = {}) {
   const middleX = rect.x + rect.width / 2;
   const middleY = Math.max(0, Math.min(rect.y + rect.height / 2, bounds.height));
-  const offset = alignmentOffsets(rect, bounds);
+  const offset = alignmentOffsets(widget, rect, bounds);
   const fromRight = offset.fromRight;
   const horizontalExtent = percentages ? bounds.width : 0;
   const verticalExtent = percentages ? bounds.height : 0;
@@ -343,8 +343,10 @@ function setBlockSettingsOpen(open) {
   syncBlockSettingsTrigger();
 }
 
-function recordUnitPosition(rect, bounds) {
-  const offset = alignmentOffsets(rect, bounds);
+function recordUnitPosition(widget, rect, bounds) {
+  const offset = alignmentOffsets(widget, rect, bounds);
+  offset.overflowsX = rect.x < -.01 || rect.x + rect.width > bounds.width + .01;
+  offset.overflowsY = rect.y < -.01 || rect.y + rect.height > bounds.height + .01;
   convertUnitOffset(offset, bounds, 'px', alignmentUnit);
   return offset;
 }
@@ -356,20 +358,25 @@ function convertUnitOffset(offset, bounds, from, to) {
 }
 
 function applyUnitPosition(widget) {
-  const { x, y, fromRight } = unitsPositions.get(widget);
+  const { x, y, fromRight, overflowsX, overflowsY } = unitsPositions.get(widget);
   const { width, height } = getComputedStyle(widget);
   const left = fromRight ? `calc(100% - ${width} - ${x}${alignmentUnit})` : `${x}${alignmentUnit}`;
-  widget.style.left = `clamp(0px, ${left}, calc(100% - ${width}))`;
-  widget.style.top = `clamp(0px, ${y}${alignmentUnit}, calc(100% - ${height}))`;
+  const top = `${y}${alignmentUnit}`;
+  widget.style.left = overflowsX ? left : `clamp(0px, ${left}, calc(100% - ${width}))`;
+  widget.style.top = overflowsY ? top : `clamp(0px, ${top}, calc(100% - ${height}))`;
 }
 
 function saveUnitPosition(widget, rect, space, axis) {
-  const offset = recordUnitPosition(rect, space);
+  const offset = recordUnitPosition(widget, rect, space);
   const previous = unitsPositions.get(widget);
-  if (axis === 'x') offset.y = previous.y;
+  if (axis === 'x') {
+    offset.y = previous.y;
+    offset.overflowsY = previous.overflowsY;
+  }
   if (axis === 'y') {
     offset.x = previous.x;
     offset.fromRight = previous.fromRight;
+    offset.overflowsX = previous.overflowsX;
   }
   unitsPositions.set(widget, offset);
   applyUnitPosition(widget);
@@ -377,7 +384,7 @@ function saveUnitPosition(widget, rect, space, axis) {
 
 function activateUnitPositions() {
   const space = blockSpace(block);
-  unitsPositions ??= new Map(widgets.map(widget => [widget, recordUnitPosition(space.rect(widget), space)]));
+  unitsPositions ??= new Map(widgets.map(widget => [widget, recordUnitPosition(widget, space.rect(widget), space)]));
   for (const widget of widgets) applyUnitPosition(widget);
 }
 
@@ -677,7 +684,7 @@ function renderSelection(magneticLines = '') {
       for (const [key, value] of Object.entries(rect)) resizeHitArea.style.setProperty(`--resize-hit-${key}`, `${value}px`);
       if (!resizeHitArea.isConnected) block.append(resizeHitArea);
     }
-    marks.innerHTML = spacingLines(rect, space) + magneticLines;
+    marks.innerHTML = spacingLines(widget, rect, space) + magneticLines;
     syncTextStyleLabel(widget);
   } else {
     marks.innerHTML = selected === 'block' ? blockIndicators : '';
@@ -980,7 +987,6 @@ function moveDrag(space, point) {
   const targets = widgets.filter(other => other !== widget).map(other => describeWidget(other, space));
   const result = snapPosition({ x: point.x - grab.x, y: point.y - grab.y }, describeWidget(widget, space), targets, space, grab, {
     guides: guideTargetsInPixels(space),
-    withinBlock: guidesEnabled,
   });
   const { rect } = result;
   highlightSnappedGuides(result.x, result.y);
@@ -988,7 +994,7 @@ function moveDrag(space, point) {
   // The committed widget stays in place until pointerup.
   preview.style.transform = `translate(${rect.x - gesture.origin.x}px, ${rect.y - gesture.origin.y}px)`;
   paintWidgetOutlines([{ rect, outline: 'selected' }]);
-  marks.innerHTML = spacingLines(rect, space, { showLabels: true, percentages: usesPercentageAlignment() })
+  marks.innerHTML = spacingLines(widget, rect, space, { showLabels: true, percentages: usesPercentageAlignment() })
     + magnetGuide('x', result.x, rect) + magnetGuide('y', result.y, rect);
   hideLabelsThatDoNotFit();
   gesture.result = result;
@@ -1002,7 +1008,9 @@ function restoreResize(widget, resize) {
 function resizeAnchor(start, size, direction, limit) {
   const fraction = (1 - direction) / 2;
   const position = start + size * fraction;
-  const maxSize = direction < 0 ? position : direction > 0 ? limit - position : 2 * Math.min(position, limit - position);
+  const before = position - Math.min(0, start);
+  const after = Math.max(limit, start + size) - position;
+  const maxSize = direction < 0 ? before : direction > 0 ? after : 2 * Math.min(before, after);
   return { position, fraction, maxSize };
 }
 
@@ -1074,6 +1082,7 @@ function moveResize(space, cursor) {
         y: `${y.position - height * y.fraction}px`,
         width: `${width}px`,
         height: text && horizontal && !vertical ? 'auto' : `${height}px`,
+        'bottom-limit': `${Math.max(space.height, origin.y + origin.height)}px`,
       };
       for (const [key, value] of Object.entries(text?.metrics ?? {})) properties[key] = `${value * (fontSize / initialFont)}px`;
       if (text) properties['font-size'] = `${fontSize}px`;
@@ -1094,7 +1103,7 @@ function moveResize(space, cursor) {
   highlightSnappedGuides(xMatch, yMatch);
   paintWidgetOutlines([{ rect, outline: 'resize' }]);
   const unitLabels = hasFeature('units');
-  marks.innerHTML = spacingLines(rect, space, { showLabels: unitLabels, percentages: usesPercentageAlignment() })
+  marks.innerHTML = spacingLines(widget, rect, space, { showLabels: unitLabels, percentages: usesPercentageAlignment() })
     + magnetGuide('x', xMatch, rect) + magnetGuide('y', yMatch, rect);
   if (unitLabels) hideLabelsThatDoNotFit();
 }
@@ -1166,13 +1175,13 @@ function finishDrag(commit = false) {
     if (!commit) {
       restoreResize(widget, resize);
     } else {
-      if (hasFeature('units') && widget.style.cssText !== resize.style) {
+      if (widget.style.cssText !== resize.style) {
         const space = blockSpace(block);
         const rect = space.rect(widget);
         if (widget.style.getPropertyValue('--resize-height') === 'auto') {
           widget.style.setProperty('--resize-height', `${rect.height}px`);
         }
-        saveUnitPosition(widget, rect, space);
+        if (hasFeature('units')) saveUnitPosition(widget, rect, space);
       }
       if (resize.text && parseFloat(getComputedStyle(resize.text.content).fontSize) !== resize.text.metrics['font-size']) {
         scaledText.add(widget);

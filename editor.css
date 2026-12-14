@@ -220,9 +220,10 @@ img { display: block; }
 .editor[data-resize-enabled] .widget[data-resized] {
   width: var(--resize-width);
   height: var(--resize-height);
-  max-height: calc(100% - var(--resize-y));
 }
-.editor[data-scenario='summary']:not([data-resizing]) .widget[data-resized] { max-height: 100%; }
+.editor[data-resizing] .widget[data-outline='resize'][data-resized] {
+  max-height: calc(var(--resize-bottom-limit) - var(--resize-y));
+}
 .editor[data-resize-enabled] [data-resized]:is(.heading, .text) { padding: var(--resize-padding-y) var(--resize-padding-x); }
 .editor[data-resize-enabled] [data-resized] :is(h1, ul) {
   font-size: var(--resize-font-size);
