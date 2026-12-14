@@ -60,7 +60,8 @@ function snapAxis(axis, proposed, moving, targets, min, max, distance) {
   const size = axis === 'x' ? 'width' : 'height';
   const start = Math.max(min, Math.min(proposed, max));
   const edges = anchors(moving[size]);
-  const allMovingPoints = axis === 'y' ? edges.concat(moving.baselines) : edges;
+  const movingBaselines = axis === 'y' ? moving.baselines : [];
+  const allMovingPoints = edges.concat(movingBaselines);
   const candidates = [];
   let match;
 
@@ -85,7 +86,7 @@ function snapAxis(axis, proposed, moving, targets, min, max, distance) {
       if (target.guide.axis === axis) consider(target, [target.guide.position], allMovingPoints);
       continue;
     }
-    consider(target, anchors(target[size]).map(offset => target[axis] + offset), edges);
+    consider(target, anchors(target[size]).map(offset => target[axis] + offset), target.isBlock ? edges : allMovingPoints);
     if (axis === 'y' && target.baselines.length) {
       consider(target, target.baselines.map(offset => target.y + offset), allMovingPoints);
     }
@@ -99,7 +100,8 @@ function snapAxis(axis, proposed, moving, targets, min, max, distance) {
     && Math.abs(candidate.position - match.position) <= EPSILON
   ).map(candidate => candidate.target));
 
-  return { position: match.position, match: { coordinate: match.coordinate, targets: [...aligned] } };
+  const movingBaseline = movingBaselines.some(offset => Math.abs(match.position + offset - match.coordinate) <= EPSILON);
+  return { position: match.position, match: { coordinate: match.coordinate, targets: [...aligned], movingBaseline } };
 }
 
 function alignmentTargets(widgets, bounds, guides) {

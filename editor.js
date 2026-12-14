@@ -1,4 +1,4 @@
-import { blockSpace, snapGuidePosition, snapPosition, snapResizeSize } from './magnets.js';
+import { blockSpace, snapGuidePosition, snapPosition, snapResizeSize } from './magnets.js?v=scale-variants-1';
 
 const assets = './assets/';
 
@@ -24,16 +24,18 @@ document.querySelector('#viewport-tools').innerHTML = [
 const headerCommands = [
   ['Отменить', 'e6cf', 'undo'],
   ['Повторить', 'e6ca', 'redo'],
-  ['Сброс', 'e629', 'readonly'],
+  ['Сброс', 'e629', 'reset'],
   ['Шаблоны', 'ebba'],
   ['Предпросмотр', 'eab9'],
 ];
 
 document.querySelector('#header-tools').innerHTML = `
   <div class="header-commands">
-    ${headerCommands.map(([label, code, action]) => action && action !== 'readonly'
-      ? control(label, glyph(code), 'head-command', `data-history="${action}" disabled`)
-      : visualControl(label, glyph(code), 'head-command', action ? 'data-readonly disabled' : '')).join('')}
+    ${headerCommands.map(([label, code, action]) => {
+      if (!action) return visualControl(label, glyph(code), 'head-command');
+      const command = action === 'reset' ? 'data-reset-scene' : `data-history="${action}"`;
+      return control(label, glyph(code), 'head-command', `${command} disabled`);
+    }).join('')}
   </div>
   <span class="header-divider" aria-hidden="true"></span>
   <div class="zoom-tools">
@@ -53,16 +55,17 @@ document.querySelector('#header-tools').innerHTML = `
 
 const sidebarCommands = [
   ['Магазин', 'eadd'], ['Виджет', 'ebdf'], ['Данные', 'ebbc'],
-  ['Структура', 'ebf9'], ['Стиль', 'ebbb'], ['Шрифт', 'eac9'], ['Настройки', 'eaa9'],
+  ['Слои', 'ebf9'], ['Стиль', 'ebbb'], ['Шрифт', 'eac9'], ['Настройки', 'eaa9'],
 ];
 
 document.querySelector('#sidebar-tools').innerHTML = `
   <div class="sidebar-items">${sidebarCommands.map(([label, code]) => {
-    const item = visualControl(label, glyph(code), 'sidebar-item', label === 'Структура' ? 'data-layers-trigger' : '');
-    return label === 'Структура' ? `<div class="layers-anchor">${item}
+    if (label !== 'Слои') return visualControl(label, glyph(code), 'sidebar-item');
+    const item = control(label, glyph(code), 'sidebar-item', 'data-layers-trigger aria-expanded="false" aria-controls="layers-panel"');
+    return `<div class="layers-anchor">${item}
       <section id="layers-panel" class="layers-panel" aria-labelledby="layers-title" hidden>
         <h2 id="layers-title">Слои</h2><ul class="layers-tree"></ul>
-      </section></div>` : item;
+      </section></div>`;
   }).join('')}</div>
   ${visualControl('Три точки', glyph('e9d9'), 'sidebar-more')}`;
 
@@ -81,6 +84,7 @@ const layersPanel = layersAnchor.querySelector('.layers-panel');
 const layersTree = layersPanel.querySelector('.layers-tree');
 const undoButton = editor.querySelector('[data-history="undo"]');
 const redoButton = editor.querySelector('[data-history="redo"]');
+const resetButton = editor.querySelector('[data-reset-scene]');
 
 for (const line of block.querySelectorAll('h1, li')) {
   const probe = document.createElement('span');
@@ -96,7 +100,7 @@ const labels = {
 
 const back = control('Назад', glyph('e9a9'), 'toolbar-icon', 'data-back');
 const settings = visualControl('Настройки', glyph('e75d'), 'toolbar-icon');
-const remove = visualControl('Удалить', glyph('eb72'), 'toolbar-icon delete');
+const remove = control('Удалить', glyph('eb72'), 'toolbar-icon delete', 'data-delete-widget disabled');
 const more = visualControl('Три точки', glyph('eab4'), 'toolbar-icon');
 const clickAction = visualControl('По клику', glyph('eb7e'), 'toolbar-icon');
 const position = visualControl('Положение', glyph('e63e'), 'toolbar-icon');
@@ -118,7 +122,7 @@ function textTools(style) {
 const toolbars = {
   section: [toolbarIcon('Фон', 'e664'), toolbarIcon('Закрепить секцию', 'e97c'),
     toolbarIcon('На всех страницах', 'ea39'), settings, remove, more],
-  block: [back, visualControl('Настройки', glyph('e75d'), 'toolbar-icon', 'data-block-settings'), remove, more],
+  block: [back, control('Настройки', glyph('e75d'), 'toolbar-icon', 'data-block-settings aria-controls="block-settings" aria-expanded="false"'), remove, more],
   heading: textTools(textPresets.heading),
   text: textTools(textPresets.text),
   button: [back, toolbarIcon('Оформление', 'ebbb'), swatch('blue'),
@@ -201,7 +205,7 @@ guideLayer.innerHTML = `
   </button>`;
 const guideHandles = guideLayer.querySelectorAll('.guide-handle');
 let guides = [];
-let guidesEnabled = false;
+block.append(guideLayer);
 
 function createGuide(axis) {
   const button = document.createElement('button');
@@ -237,23 +241,15 @@ let selected = null;
 let hovered = null;
 let gesture = null;
 let ignoreDragClick = false;
-let scenario = null;
 let alignmentUnit = 'px';
-let unitsPositions;
+const unitsPositions = new Map();
 let nextWidgetId = 1;
-const scenes = new Map();
-
-const scenarioFeatures = {
-  magnets: [], guides: ['guides'], arrows: ['guides', 'arrows'], units: ['guides', 'units'],
-  scale: ['guides', 'scale'], copy: ['guides', 'copy'], summary: ['guides', 'arrows', 'units', 'scale', 'copy'],
-};
-
-function hasFeature(feature) {
-  return scenarioFeatures[scenario]?.includes(feature) ?? false;
-}
+let copiedWidget;
+const sceneHistory = { undo: [], redo: [] };
+const collapsedLayers = new Set();
 
 function usesPercentageAlignment() {
-  return hasFeature('units') && alignmentUnit === '%';
+  return alignmentUnit === '%';
 }
 
 function guidePositionInPixels(guide, bounds) {
@@ -295,7 +291,7 @@ settingsPanel.innerHTML = `
       </div>
     </div>
     <div class="block-settings-group block-settings-row">
-      <span id="alignment-units-label">Выравнивания в блоке</span>
+      <span id="alignment-units-label">Единицы позиционирования</span>
       <div class="panel-units" role="radiogroup" aria-labelledby="alignment-units-label">
         <label><input type="radio" name="alignment-unit" value="px" checked>px</label>
         <label><input type="radio" name="alignment-unit" value="%">%</label>
@@ -319,19 +315,7 @@ settingsPanel.innerHTML = `
 block.append(settingsPanel);
 
 function syncBlockSettingsTrigger() {
-  const trigger = toolbar.querySelector('[data-block-settings]');
-  if (!trigger) return;
-  if (hasFeature('units')) {
-    trigger.removeAttribute('aria-disabled');
-    trigger.removeAttribute('tabindex');
-    trigger.setAttribute('aria-controls', settingsPanel.id);
-    trigger.setAttribute('aria-expanded', String(!settingsPanel.hidden));
-  } else {
-    trigger.setAttribute('aria-disabled', 'true');
-    trigger.tabIndex = -1;
-    trigger.removeAttribute('aria-controls');
-    trigger.removeAttribute('aria-expanded');
-  }
+  toolbar.querySelector('[data-block-settings]')?.setAttribute('aria-expanded', String(!settingsPanel.hidden));
 }
 
 function setBlockSettingsOpen(open) {
@@ -382,12 +366,6 @@ function saveUnitPosition(widget, rect, space, axis) {
   applyUnitPosition(widget);
 }
 
-function activateUnitPositions() {
-  const space = blockSpace(block);
-  unitsPositions ??= new Map(widgets.map(widget => [widget, recordUnitPosition(widget, space.rect(widget), space)]));
-  for (const widget of widgets) applyUnitPosition(widget);
-}
-
 function syncWidgetLayers() {
   block.style.setProperty('--widget-count', widgets.length);
   let next = grid;
@@ -404,16 +382,15 @@ function captureScene() {
     widget,
     style: widget.style.cssText,
     resized: widget.hasAttribute('data-resized'),
-    positioned: widget.hasAttribute('data-scale-position'),
     scaled: scaledText.has(widget),
   }));
-  const unitPositions = unitsPositions && [...unitsPositions].map(([widget, offset]) => [widget, { ...offset }]);
+  const unitPositions = [...unitsPositions].map(([widget, offset]) => [widget, { ...offset }]);
   const savedGuides = guides.map(guide => ({ guide, position: guide.position }));
   const key = JSON.stringify([
     entries.map(({ widget, ...state }) => [widget.dataset.object, state]),
     savedGuides.map(({ guide, position }) => [guide.axis, position]),
     alignmentUnit,
-    unitPositions?.map(([, offset]) => offset),
+    unitPositions.map(([, offset]) => offset),
   ]);
   return { entries, unitPositions, savedGuides, alignmentUnit, selected, key };
 }
@@ -428,19 +405,21 @@ function restoreScene(saved, preferred = saved.selected) {
     }
   }
   widgets = nextWidgets;
-  for (const { widget, style, resized, positioned, scaled } of saved.entries) {
+  for (const { widget, style, resized, scaled } of saved.entries) {
     objects.set(widget.dataset.object, widget);
     widget.style.cssText = style;
     widget.toggleAttribute('data-resized', resized);
-    widget.toggleAttribute('data-scale-position', positioned);
     if (scaled) scaledText.add(widget);
     else scaledText.delete(widget);
   }
   syncWidgetLayers();
 
   alignmentUnit = saved.alignmentUnit;
-  unitsPositions = saved.unitPositions && new Map(saved.unitPositions.map(([widget, offset]) => [widget, { ...offset }]));
-  if (hasFeature('units')) activateUnitPositions();
+  unitsPositions.clear();
+  for (const [widget, offset] of saved.unitPositions) {
+    unitsPositions.set(widget, { ...offset });
+    applyUnitPosition(widget);
+  }
   settingsPanel.querySelector(`[name="alignment-unit"][value="${alignmentUnit}"]`).checked = true;
 
   guides = saved.savedGuides.map(({ guide, position }) => {
@@ -456,34 +435,44 @@ function restoreScene(saved, preferred = saved.selected) {
   renderSelection();
 }
 
-function syncHistoryButtons() {
-  const history = scenes.get(scenario);
-  undoButton.disabled = !history?.undo.length;
-  redoButton.disabled = !history?.redo.length;
+function syncHistoryButtons(currentKey) {
+  undoButton.disabled = !sceneHistory.undo.length;
+  redoButton.disabled = !sceneHistory.redo.length;
+  resetButton.disabled = undoButton.disabled || (currentKey ?? captureScene().key) === initialScene.key;
 }
 
 function recordChange(before) {
   const after = captureScene();
   if (before.key === after.key) return;
-  const { undo, redo } = scenes.get(scenario);
-  undo.push({ before, after });
-  redo.length = 0;
-  syncHistoryButtons();
+  sceneHistory.undo.push({ before, after });
+  sceneHistory.redo.length = 0;
+  syncHistoryButtons(after.key);
 }
 
 function runHistory(action) {
-  const history = scenes.get(scenario);
-  if (!history?.[action].length) return;
+  if (!sceneHistory[action].length) return;
   finishDrag();
   const undoing = action === 'undo';
-  const change = history[action].pop();
-  history[undoing ? 'redo' : 'undo'].push(change);
-  const restoringPaste = !undoing && change.after.entries.length > change.before.entries.length;
+  const change = sceneHistory[action].pop();
+  sceneHistory[undoing ? 'redo' : 'undo'].push(change);
   const saved = undoing ? change.before : change.after;
-  restoreScene(saved, restoringPaste ? saved.selected : selected);
-  if (hasFeature('arrows') && parentOf(selected) === 'block') {
+  const previous = undoing ? change.after : change.before;
+  const restoringWidget = saved.entries.length > previous.entries.length;
+  restoreScene(saved, restoringWidget ? saved.selected : selected);
+  if (parentOf(selected) === 'block') {
     renderSelection(exactWidgetGuides(objects.get(selected), blockSpace(block)));
   }
+  syncHistoryButtons();
+}
+
+function resetScene() {
+  if (resetButton.disabled) return;
+  finishDrag();
+  sceneHistory.undo.length = 0;
+  sceneHistory.redo.length = 0;
+  collapsedLayers.clear();
+  copiedWidget = null;
+  restoreScene(initialScene);
   syncHistoryButtons();
 }
 
@@ -507,8 +496,7 @@ settingsPanel.addEventListener('change', (event) => {
 const layerIcons = { section: 'ebdf', block: 'ea80', heading: 'eac9', text: 'eac9', button: 'eb7e', image: 'e9a3' };
 
 function renderLayers() {
-  if (!hasFeature('copy') || layersPanel.hidden) return;
-  const { collapsedLayers } = scenes.get(scenario);
+  if (layersPanel.hidden) return;
   const { layerToggle, layerSelect } = document.activeElement?.dataset ?? {};
   function row(id, children) {
     const element = objects.get(id);
@@ -541,11 +529,10 @@ function renderLayers() {
 }
 
 function setLayersOpen(open) {
-  const visible = hasFeature('copy') && open;
-  layersPanel.hidden = !visible;
-  layersTrigger.toggleAttribute('data-active', visible);
-  if (hasFeature('copy')) layersTrigger.setAttribute('aria-expanded', String(visible));
-  if (visible) renderLayers();
+  layersPanel.hidden = !open;
+  layersTrigger.toggleAttribute('data-active', open);
+  layersTrigger.setAttribute('aria-expanded', String(open));
+  if (open) renderLayers();
 }
 
 layersAnchor.addEventListener('pointerenter', () => setLayersOpen(true));
@@ -558,7 +545,6 @@ layersAnchor.addEventListener('focusout', (event) => {
 });
 
 function toggleLayer(id) {
-  const { collapsedLayers } = scenes.get(scenario);
   if (collapsedLayers.delete(id)) {
     renderLayers();
     return;
@@ -579,32 +565,47 @@ function copySelectedWidget() {
   const template = source.cloneNode(true);
   template.removeAttribute('data-outline');
   template.querySelector(':scope > .widget-target').setAttribute('aria-pressed', 'false');
-  const offset = unitsPositions?.get(source);
-  scenes.get(scenario).copiedWidget = { source, template, offset: offset && { ...offset }, unit: alignmentUnit, scaled: scaledText.has(source) };
+  copiedWidget = { source, template, offset: { ...unitsPositions.get(source) }, unit: alignmentUnit, scaled: scaledText.has(source) };
   return true;
 }
 
 function pasteWidget() {
-  const { copiedWidget } = scenes.get(scenario);
   if (!copiedWidget || !widgets.includes(copiedWidget.source)) return false;
   const before = captureScene();
   const widget = copiedWidget.template.cloneNode(true);
   const id = `widget-${nextWidgetId++}`;
   widget.dataset.object = id;
+  widget.setAttribute('data-widget-copy', '');
   widgets.unshift(widget);
   objects.set(id, widget);
   syncWidgetLayers();
   if (copiedWidget.scaled) scaledText.add(widget);
-  if (hasFeature('units')) {
-    const space = blockSpace(block);
-    const offset = { ...copiedWidget.offset };
-    convertUnitOffset(offset, space, copiedWidget.unit, alignmentUnit);
-    unitsPositions.set(widget, offset);
-    applyUnitPosition(widget);
-  }
+  const space = blockSpace(block);
+  const offset = { ...copiedWidget.offset };
+  convertUnitOffset(offset, space, copiedWidget.unit, alignmentUnit);
+  unitsPositions.set(widget, offset);
+  applyUnitPosition(widget);
   select(id);
   recordChange(before);
   return true;
+}
+
+function canDeleteWidget(widget) {
+  return Boolean(widget?.hasAttribute('data-widget-copy'));
+}
+
+function deleteSelectedWidget() {
+  const widget = objects.get(selected);
+  if (!canDeleteWidget(widget)) return;
+  const before = captureScene();
+  widget.querySelector(':scope > .widget-target').setAttribute('aria-pressed', 'false');
+  widgets.splice(widgets.indexOf(widget), 1);
+  objects.delete(widget.dataset.object);
+  unitsPositions.delete(widget);
+  widget.remove();
+  syncWidgetLayers();
+  select('block');
+  recordChange(before);
 }
 
 function paintWidgetOutlines(outlines) {
@@ -652,7 +653,7 @@ function syncTextStyleLabel(widget) {
   const label = toolbar.querySelector('[data-text-style]');
   if (!label) return;
   let style = textPresets[widget.dataset.widgetType];
-  if (hasFeature('scale') && scaledText.has(widget)) {
+  if (scaledText.has(widget)) {
     const { fontSize, fontFamily } = getComputedStyle(widget.querySelector('h1, ul'));
     const family = fontFamily.split(',')[0].replace(/^['"]|['"]$/g, '');
     style = `${family} · ${Math.round(parseFloat(fontSize))}`;
@@ -672,24 +673,23 @@ function renderSelection(magneticLines = '') {
     toolbar.style.left = `${(target.left - surface.left) / scale}px`;
     toolbar.style.top = `${(target.top - surface.top) / scale - 6}px`;
   }
-  const canResize = hasFeature('scale') && widget && !dragging;
-  if (!canResize) resizeHitArea.remove();
-  for (const handle of guideHandles) handle.hidden = !guidesEnabled || selected !== 'block' || dragging;
+  if (!widget || dragging) resizeHitArea.remove();
+  for (const handle of guideHandles) handle.hidden = selected !== 'block' || dragging;
   if (dragging) {
     marks.replaceChildren();
   } else if (widget) {
     const space = blockSpace(block);
     const rect = space.rect(widget);
-    if (canResize) {
-      for (const [key, value] of Object.entries(rect)) resizeHitArea.style.setProperty(`--resize-hit-${key}`, `${value}px`);
-      if (!resizeHitArea.isConnected) block.append(resizeHitArea);
-    }
+    for (const [key, value] of Object.entries(rect)) resizeHitArea.style.setProperty(`--resize-hit-${key}`, `${value}px`);
+    if (!resizeHitArea.isConnected) block.append(resizeHitArea);
     marks.innerHTML = spacingLines(widget, rect, space) + magneticLines;
     syncTextStyleLabel(widget);
   } else {
     marks.innerHTML = selected === 'block' ? blockIndicators : '';
   }
   syncBlockSettingsTrigger();
+  const deleteButton = toolbar.querySelector('[data-delete-widget]');
+  if (deleteButton) deleteButton.disabled = !canDeleteWidget(widget);
   updateOutlines();
 }
 
@@ -705,10 +705,7 @@ function select(next) {
     toolbar.dataset.owner = next;
     toolbar.setAttribute('aria-label', `Тулбар — ${labels[type]}`);
     toolbar.innerHTML = toolbars[type].join('');
-    if (hasFeature('copy')) {
-      const { collapsedLayers } = scenes.get(scenario);
-      for (let ancestor = parentOf(next); ancestor; ancestor = parentOf(ancestor)) collapsedLayers.delete(ancestor);
-    }
+    for (let ancestor = parentOf(next); ancestor; ancestor = parentOf(ancestor)) collapsedLayers.delete(ancestor);
   } else {
     hovered = null;
     delete toolbar.dataset.owner;
@@ -748,7 +745,15 @@ editor.addEventListener('click', (event) => {
     runHistory(historyCommand);
     return;
   }
-  if (hasFeature('copy') && layersAnchor.contains(event.target)) {
+  if (event.target.closest('[data-reset-scene]')) {
+    resetScene();
+    return;
+  }
+  if (event.target.closest('[data-delete-widget]')) {
+    deleteSelectedWidget();
+    return;
+  }
+  if (layersAnchor.contains(event.target)) {
     const toggle = event.target.closest('[data-layer-toggle]')?.dataset.layerToggle;
     const row = event.target.closest('[data-layer-id]')?.dataset.layerId;
     if (toggle) toggleLayer(toggle);
@@ -756,7 +761,7 @@ editor.addEventListener('click', (event) => {
     return;
   }
 
-  if (hasFeature('units') && selected === 'block' && event.target.closest('[data-block-settings]')) {
+  if (selected === 'block' && event.target.closest('[data-block-settings]')) {
     setBlockSettingsOpen(settingsPanel.hidden);
     return;
   }
@@ -819,7 +824,7 @@ block.addEventListener('pointerdown', (event) => {
   const space = blockSpace(block);
   const point = space.point(event.clientX, event.clientY);
   const pointer = { id: event.pointerId, clientX: event.clientX, clientY: event.clientY };
-  const direction = hasFeature('scale') ? event.target.closest('[data-resize-handle]')?.dataset.resizeHandle : null;
+  const direction = event.target.closest('[data-resize-handle]')?.dataset.resizeHandle;
   if (direction) {
     event.preventDefault();
     const widget = objects.get(selected);
@@ -827,8 +832,9 @@ block.addEventListener('pointerdown', (event) => {
     return;
   }
   const handle = event.target.closest('[data-guide-handle]');
-  const existing = guidesEnabled && guides.find(guide => guide.button === event.target.closest('[data-guide]'));
-  if (guidesEnabled && (handle || existing)) {
+  const line = event.target.closest('[data-guide]');
+  const existing = line && guides.find(guide => guide.button === line);
+  if (handle || existing) {
     const guide = existing || createGuide(handle.dataset.guideHandle);
     const position = existing ? guidePositionInPixels(guide, space) : null;
     const grab = existing ? point[guide.axis] - position : 0;
@@ -890,6 +896,8 @@ function magnetGuide(axis, match, rect) {
     if (target.guide) return [];
     const targetStart = target[across];
     const targetEnd = targetStart + target[length];
+    const targetBaseline = !vertical && target.baselines.some(offset => Math.abs(target.y + offset - match.coordinate) < .001);
+    if (match.movingBaseline || targetBaseline) return [[Math.min(targetStart, movingStart), Math.max(targetEnd, movingEnd)]];
     if (target.isBlock) return [[targetStart, movingStart], [movingEnd, targetEnd]];
     if (targetEnd <= movingStart) return [[targetStart, movingStart]];
     if (targetEnd > movingEnd) return [[movingEnd, targetEnd]];
@@ -913,7 +921,7 @@ function describeWidget(element, space) {
 }
 
 function guideTargetsInPixels(space) {
-  return guidesEnabled ? guides.map(guide => ({ ...guide, position: guidePositionInPixels(guide, space) })) : [];
+  return guides.map(guide => ({ ...guide, position: guidePositionInPixels(guide, space) }));
 }
 
 function highlightSnappedGuides(...matches) {
@@ -932,22 +940,22 @@ const arrowMoves = { ArrowLeft: ['x', -1], ArrowRight: ['x', 1], ArrowUp: ['y', 
 const shortcutKeys = { KeyC: 'c', KeyV: 'v', KeyZ: 'z' };
 
 document.addEventListener('keydown', (event) => {
-  if (!scenario || event.defaultPrevented || event.isComposing || event.shiftKey || event.altKey) return;
+  if (event.defaultPrevented || event.isComposing || event.shiftKey || event.altKey) return;
   if (event.ctrlKey || event.metaKey) {
     const target = event.target;
-    if (target !== document.body && !editor.contains(target) && !target.closest?.('.system-panel')) return;
+    if (target !== document.body && !editor.contains(target)) return;
     if (target.isContentEditable || target.closest?.('input:not([type="radio"]):not([type="checkbox"]), textarea, select, [role="textbox"]')) return;
     const character = event.key.toLowerCase();
     const key = ['c', 'v', 'z'].includes(character) ? character : shortcutKeys[event.code];
     if (key === 'z') {
       event.preventDefault();
       runHistory('undo');
-    } else if (hasFeature('copy') && !gesture) {
+    } else if (!gesture) {
       if ((key === 'c' && copySelectedWidget()) || (key === 'v' && pasteWidget())) event.preventDefault();
     }
     return;
   }
-  if (!hasFeature('arrows') || gesture || parentOf(selected) !== 'block' || !Object.hasOwn(arrowMoves, event.key)) return;
+  if (gesture || parentOf(selected) !== 'block' || !Object.hasOwn(arrowMoves, event.key)) return;
   const widget = objects.get(selected);
   if (event.target !== document.body && event.target !== widget.querySelector(':scope > .widget-target')) return;
 
@@ -961,8 +969,7 @@ document.addEventListener('keydown', (event) => {
   if (value === moving[axis]) return;
   const before = captureScene();
   const rect = { ...moving, [axis]: value };
-  if (hasFeature('units')) saveUnitPosition(widget, rect, space, axis);
-  else widget.style[axis === 'x' ? 'left' : 'top'] = `${value}px`;
+  saveUnitPosition(widget, rect, space, axis);
   renderSelection(exactWidgetGuides(widget, space, rect));
   recordChange(before);
 });
@@ -1025,7 +1032,7 @@ function renderedResizeMatch(axis, rect, limits, targets, space, guideTargets) {
   return actual.distance <= tolerance ? actual.match : null;
 }
 
-function moveResize(space, cursor) {
+function moveResize(space, cursor, event) {
   const { widget, resize } = gesture;
   const { direction, origin, point, text, minWidth, minHeight } = resize;
   const [horizontal, vertical] = resizeDirections[direction];
@@ -1033,7 +1040,8 @@ function moveResize(space, cursor) {
   const dy = (cursor.y - point.y) * vertical;
   const x = resizeAnchor(origin.x, origin.width, horizontal, space.width);
   const y = resizeAnchor(origin.y, origin.height, vertical, space.height);
-  const proportional = widget.dataset.widgetType === 'image' || (text && horizontal && vertical);
+  const scalingText = Boolean(text && (event.ctrlKey || event.metaKey));
+  const proportional = widget.dataset.widgetType === 'image' || scalingText;
   const maxFactor = Math.min(x.maxSize / origin.width, y.maxSize / origin.height);
   const initialFont = text?.metrics['font-size'];
   let fontSize = initialFont;
@@ -1050,7 +1058,7 @@ function moveResize(space, cursor) {
   }
   const targets = widgets.filter(other => other !== widget).map(other => describeWidget(other, space));
   const guideTargets = guideTargetsInPixels(space);
-  const minFactor = proportional && text ? 1 / initialFont : 0;
+  const minFactor = scalingText ? 1 / initialFont : 0;
   const horizontalLimits = { fixed: x.position, direction: horizontal, min: proportional ? origin.width * minFactor : minWidth, max: proportional ? origin.width * maxFactor : x.maxSize };
   const verticalLimits = { fixed: y.position, direction: vertical, min: proportional ? origin.height * minFactor : minHeight, max: proportional ? origin.height * maxFactor : y.maxSize };
   const snapX = horizontal && width > 0 && snapResizeSize('x', width, horizontalLimits, targets, space, guideTargets);
@@ -1059,7 +1067,7 @@ function moveResize(space, cursor) {
     const alignX = snapX?.match && (!snapY?.match || snapX.distance <= snapY.distance);
     const snappedFactor = alignX ? snapX.size / origin.width : snapY?.match ? snapY.size / origin.height : null;
     if (snappedFactor !== null) factor = snappedFactor;
-    if (text) {
+    if (scalingText) {
       fontSize = Math.max(1, Math.round(initialFont * factor));
       if (snappedFactor === null) {
         fontSize = Math.min(fontSize, Math.floor(initialFont * maxFactor));
@@ -1078,20 +1086,17 @@ function moveResize(space, cursor) {
     } else {
       const previous = { style: widget.style.cssText, resized: widget.hasAttribute('data-resized') };
       const properties = {
-        x: `${x.position - width * x.fraction}px`,
         y: `${y.position - height * y.fraction}px`,
         width: `${width}px`,
-        height: text && horizontal && !vertical ? 'auto' : `${height}px`,
+        height: text && !scalingText && horizontal && !vertical ? 'auto' : `${height}px`,
         'bottom-limit': `${Math.max(space.height, origin.y + origin.height)}px`,
       };
       for (const [key, value] of Object.entries(text?.metrics ?? {})) properties[key] = `${value * (fontSize / initialFont)}px`;
       if (text) properties['font-size'] = `${fontSize}px`;
       for (const [key, value] of Object.entries(properties)) widget.style.setProperty(`--resize-${key}`, value);
       widget.setAttribute('data-resized', '');
-      if (hasFeature('units')) {
-        widget.style.left = properties.x;
-        widget.style.top = properties.y;
-      }
+      widget.style.left = `${x.position - width * x.fraction}px`;
+      widget.style.top = properties.y;
       const rendered = space.rect(widget);
       if (rendered.width && rendered.height) visibleRect = rendered;
       else restoreResize(widget, previous);
@@ -1102,10 +1107,9 @@ function moveResize(space, cursor) {
   const yMatch = renderedResizeMatch('y', rect, verticalLimits, targets, space, guideTargets);
   highlightSnappedGuides(xMatch, yMatch);
   paintWidgetOutlines([{ rect, outline: 'resize' }]);
-  const unitLabels = hasFeature('units');
-  marks.innerHTML = spacingLines(widget, rect, space, { showLabels: unitLabels, percentages: usesPercentageAlignment() })
+  marks.innerHTML = spacingLines(widget, rect, space, { showLabels: true, percentages: usesPercentageAlignment() })
     + magnetGuide('x', xMatch, rect) + magnetGuide('y', yMatch, rect);
-  if (unitLabels) hideLabelsThatDoNotFit();
+  hideLabelsThatDoNotFit();
 }
 
 document.addEventListener('pointermove', (event) => {
@@ -1132,7 +1136,7 @@ document.addEventListener('pointermove', (event) => {
     startDrag();
   }
   if (!block.hasPointerCapture(event.pointerId)) block.setPointerCapture(event.pointerId);
-  if (gesture.resize) moveResize(space, point);
+  if (gesture.resize) moveResize(space, point, event);
   else if (gesture.guide) moveGuide(space, point);
   else moveDrag(space, point);
 });
@@ -1181,7 +1185,7 @@ function finishDrag(commit = false) {
         if (widget.style.getPropertyValue('--resize-height') === 'auto') {
           widget.style.setProperty('--resize-height', `${rect.height}px`);
         }
-        if (hasFeature('units')) saveUnitPosition(widget, rect, space);
+        saveUnitPosition(widget, rect, space);
       }
       if (resize.text && parseFloat(getComputedStyle(resize.text.content).fontSize) !== resize.text.metrics['font-size']) {
         scaledText.add(widget);
@@ -1208,16 +1212,7 @@ function finishDrag(commit = false) {
   if (commit) {
     const { x, y } = result.rect;
     if (Math.abs(x - origin.x) >= .01 || Math.abs(y - origin.y) >= .01) {
-      if (hasFeature('units')) {
-        saveUnitPosition(widget, result.rect, blockSpace(block));
-      } else if (hasFeature('scale')) {
-        widget.style.setProperty('--resize-x', `${x}px`);
-        widget.style.setProperty('--resize-y', `${y}px`);
-        widget.setAttribute('data-scale-position', '');
-      } else {
-        widget.style.left = `${x}px`;
-        widget.style.top = `${y}px`;
-      }
+      saveUnitPosition(widget, result.rect, blockSpace(block));
     }
     select(widget.dataset.object);
     recordChange(before);
@@ -1234,7 +1229,7 @@ document.addEventListener('pointerup', (event) => {
   const space = blockSpace(block);
   const point = space.point(event.clientX, event.clientY);
   if (gesture.resize) {
-    moveResize(space, point);
+    moveResize(space, point, event);
     finishDrag(true);
     return;
   }
@@ -1272,98 +1267,13 @@ function fitStage() {
 window.addEventListener('resize', fitStage);
 fitStage();
 
-const recording = document.querySelector('.recording');
-const video = recording.querySelector('video');
-const missingRecording = recording.querySelector('.recording-notes');
-const currentOption = document.querySelector('[name="demo-mode"][value="current"]');
-const proposedOption = document.querySelector('[name="demo-mode"][value="proposed"]');
-let comparisonMode = document.querySelector('[name="demo-mode"]:checked').value;
-const CURRENT_RECORDING = null;
-const currentNotes = {
-  magnets: 'Магнитных точек нет, при наслоении виджетов создаётся стек',
-  guides: 'Функционал не реализован',
-  arrows: 'Перемещение по виджетам на панели слоёв',
-  units: 'Задать единицы по-умолчанию на этапе Блока нельзя',
-  scale: 'Увеличивается контейнер текста',
-  copy: 'Первый виджет вставляется корректно, следующие ошибочно располагаются в левом верхнем углу блока',
-};
-
-video.addEventListener('loadedmetadata', () => {
-  video.hidden = false;
-  missingRecording.hidden = true;
-});
-video.addEventListener('error', () => {
-  video.hidden = true;
-  missingRecording.hidden = false;
-});
-if (CURRENT_RECORDING) video.src = CURRENT_RECORDING;
-
-function showCurrentNotes(activeTab) {
-  const note = document.createElement('p');
-  note.textContent = currentNotes[activeTab];
-  missingRecording.replaceChildren(note);
-}
-
-function updateDemoMode() {
-  const activeTab = document.querySelector('[name="demo-scenario"]:checked').value;
-  const summary = activeTab === 'summary';
-  const current = !summary && comparisonMode === 'current';
-  currentOption.disabled = summary;
-  currentOption.labels[0].hidden = summary;
-  currentOption.checked = current;
-  proposedOption.checked = !current;
-  const nextScenario = current ? null : activeTab;
-  finishDrag();
-  setBlockSettingsOpen(false);
-  const switching = scenario !== nextScenario;
-  if (switching && scenario) scenes.get(scenario).saved = captureScene();
-  scenario = nextScenario;
-  if (!hasFeature('scale')) resizeHitArea.remove();
-  setLayersOpen(false);
-  if (hasFeature('copy')) {
-    layersTrigger.setAttribute('aria-label', 'Слои');
-    layersTrigger.removeAttribute('aria-disabled');
-    layersTrigger.removeAttribute('tabindex');
-    layersTrigger.setAttribute('aria-controls', layersPanel.id);
-  } else {
-    layersTrigger.setAttribute('aria-label', 'Структура');
-    layersTrigger.setAttribute('aria-disabled', 'true');
-    layersTrigger.tabIndex = -1;
-    layersTrigger.removeAttribute('aria-expanded');
-    layersTrigger.removeAttribute('aria-controls');
-  }
-  guidesEnabled = hasFeature('guides');
-  if (guidesEnabled) block.append(guideLayer);
-  else guideLayer.remove();
-  if (!current && !video.hidden) video.pause();
-  editor.hidden = current;
-  recording.hidden = !current;
-  editor.dataset.scenario = scenario ?? '';
-  editor.toggleAttribute('data-resize-enabled', hasFeature('scale'));
-  if (current) {
-    showCurrentNotes(activeTab);
-  } else {
-    if (switching) {
-      if (!scenes.has(scenario)) scenes.set(scenario, { saved: initialScene, undo: [], redo: [], collapsedLayers: new Set() });
-      const saved = scenes.get(scenario).saved;
-      const preferred = hasFeature('copy') && saved !== initialScene ? saved.selected : selected;
-      restoreScene(saved, preferred);
-    } else {
-      renderSelection();
-    }
-  }
-  syncHistoryButtons();
-}
-
 syncWidgetLayers();
+const initialSpace = blockSpace(block);
+for (const widget of widgets) saveUnitPosition(widget, initialSpace.rect(widget), initialSpace);
 const initialScene = captureScene();
-document.querySelector('.system-panel').addEventListener('change', (event) => {
-  if (event.target.name === 'demo-mode' && !currentOption.disabled) comparisonMode = event.target.value;
-  updateDemoMode();
-});
+renderSelection();
 new ResizeObserver(() => {
-  if (!scenario || gesture) return;
+  if (gesture) return;
   if (!settingsPanel.hidden) settingsPanel.querySelector('[data-block-height]').textContent = block.clientHeight;
   if (selected) renderSelection();
 }).observe(block);
-updateDemoMode();
