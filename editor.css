@@ -505,9 +505,26 @@ img { display: block; }
   background: #05121e;
   box-shadow: 0 0 6px #0000001a;
 }
-.system-device-size { padding-left: 6px; color: #8991a9; font-size: 12px; line-height: 20px; }
+.system-device-size { display: flex; gap: 6px; padding-left: 6px; color: #8991a9; font-size: 12px; letter-spacing: -0.1692px; line-height: 20px; }
 .system-options, .system-credit { padding: 6px; border-radius: 8px; background: #f2f2f2; }
-.system-options h2 { margin: 0; padding: 6px; font-size: 14px; line-height: 20px; font-weight: 600; }
+.system-options { display: grid; gap: 4px; }
+.system-options h2 {
+  margin: 0;
+  padding-left: 6px;
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: -0.1833px;
+  line-height: 18px;
+  text-transform: uppercase;
+}
+.system-scenario {
+  display: flex;
+  align-items: center;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: white;
+}
+.system-scenario-marker { display: grid; place-items: center; width: 20px; height: 24px; }
 .system-credit { margin-top: auto; }
-.system-credit div { display: flex; gap: 16px; padding: 6px; border-radius: 8px; background: white; }
-.system-credit span { color: #8991a9; }
+.system-credit div { display: flex; gap: 4px; padding: 6px; border-radius: 8px; background: white; }
+.system-credit span { width: 59px; color: #8991a9; }
