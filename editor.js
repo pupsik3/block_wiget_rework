@@ -292,7 +292,7 @@ settingsPanel.innerHTML = `
       </div>
     </div>
     <div class="block-settings-group block-settings-row">
-      <span id="alignment-units-label">Единицы позиционирования</span>
+      <span id="alignment-units-label">Отступы виджетов в блоке</span>
       <div class="panel-units" role="radiogroup" aria-labelledby="alignment-units-label">
         <label><input type="radio" name="alignment-unit" value="px" checked>px</label>
         <label><input type="radio" name="alignment-unit" value="%">%</label>
