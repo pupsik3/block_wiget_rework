@@ -499,9 +499,6 @@ img { display: block; }
 .recording video { display: block; max-width: 100%; max-height: 100%; }
 .recording-notes { max-width: 760px; padding: 24px; }
 .recording-notes p { margin: 0; text-align: center; }
-.recording-notes dl { display: grid; gap: 16px; margin: 0; }
-.recording-notes dt { font-weight: 600; }
-.recording-notes dd { margin: 4px 0 0; }
 
 .system-panel {
   display: flex;

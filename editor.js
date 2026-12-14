@@ -1266,6 +1266,9 @@ fitStage();
 const recording = document.querySelector('.recording');
 const video = recording.querySelector('video');
 const missingRecording = recording.querySelector('.recording-notes');
+const currentOption = document.querySelector('[name="demo-mode"][value="current"]');
+const proposedOption = document.querySelector('[name="demo-mode"][value="proposed"]');
+let comparisonMode = document.querySelector('[name="demo-mode"]:checked').value;
 const CURRENT_RECORDING = null;
 const currentNotes = {
   magnets: 'Магнитных точек нет, при наслоении виджетов создаётся стек',
@@ -1287,28 +1290,19 @@ video.addEventListener('error', () => {
 if (CURRENT_RECORDING) video.src = CURRENT_RECORDING;
 
 function showCurrentNotes(activeTab) {
-  if (activeTab !== 'summary') {
-    const note = document.createElement('p');
-    note.textContent = currentNotes[activeTab];
-    missingRecording.replaceChildren(note);
-    return;
-  }
-  const list = document.createElement('dl');
-  for (const [tab, text] of Object.entries(currentNotes)) {
-    const group = document.createElement('div');
-    const title = document.createElement('dt');
-    const note = document.createElement('dd');
-    title.textContent = document.querySelector(`[name="demo-scenario"][value="${tab}"]`).labels[0].textContent.trim();
-    note.textContent = text;
-    group.append(title, note);
-    list.append(group);
-  }
-  missingRecording.replaceChildren(list);
+  const note = document.createElement('p');
+  note.textContent = currentNotes[activeTab];
+  missingRecording.replaceChildren(note);
 }
 
 function updateDemoMode() {
-  const current = document.querySelector('[name="demo-mode"]:checked').value === 'current';
   const activeTab = document.querySelector('[name="demo-scenario"]:checked').value;
+  const summary = activeTab === 'summary';
+  const current = !summary && comparisonMode === 'current';
+  currentOption.disabled = summary;
+  currentOption.labels[0].hidden = summary;
+  currentOption.checked = current;
+  proposedOption.checked = !current;
   const nextScenario = current ? null : activeTab;
   finishDrag();
   setBlockSettingsOpen(false);
@@ -1354,7 +1348,10 @@ function updateDemoMode() {
 
 syncWidgetLayers();
 const initialScene = captureScene();
-document.querySelector('.system-panel').addEventListener('change', updateDemoMode);
+document.querySelector('.system-panel').addEventListener('change', (event) => {
+  if (event.target.name === 'demo-mode' && !currentOption.disabled) comparisonMode = event.target.value;
+  updateDemoMode();
+});
 new ResizeObserver(() => {
   if (!scenario || gesture) return;
   if (!settingsPanel.hidden) settingsPanel.querySelector('[data-block-height]').textContent = block.clientHeight;
