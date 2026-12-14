@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Сайт</title>
+    <link rel="stylesheet" href="./editor.css">
+    <script type="module" src="./editor.js"></script>
+  </head>
+  <body>
+    <div class="demo-viewport">
+      <div class="demo-stage">
+        <div class="demo-workspace">
+          <div class="editor">
+            <header class="editor-header" aria-label="Шапка конструктора">
+              <span class="site-name">Сайт</span>
+              <div class="viewport-tools" id="viewport-tools"></div>
+              <div class="header-tools" id="header-tools"></div>
+            </header>
+
+            <aside class="left-sidebar" aria-label="Левый сайдбар"><span></span></aside>
+
+            <main class="page" aria-label="Рабочая область">
+              <header class="page-header">
+                <div class="page-header-content">
+                  <button type="button" class="page-menu" aria-label="Меню сайта" aria-disabled="true" tabindex="-1"><span class="icon small" aria-hidden="true">&#xea98;</span></button>
+                  <img class="page-logo" src="./assets/66772bd6921ca0e2.svg" alt="">
+                  <button type="button" class="sign-in" aria-disabled="true" tabindex="-1">Войти</button>
+                </div>
+              </header>
+
+              <section class="section scene-object" data-object="section" aria-label="Секция">
+                <button type="button" class="widget-target" aria-label="Выбрать Секцию" aria-pressed="false"></button>
+                <div class="block scene-object" data-object="block" role="group" aria-label="Блок">
+                  <button type="button" class="widget-target" aria-label="Выбрать Блок" aria-pressed="false"></button>
+                  <div class="widget heading scene-object" data-object="heading">
+                    <h1>Доверьте участие в&nbsp;торгах экспертам Тензора</h1>
+                    <button type="button" class="widget-target" aria-label="Выбрать Заголовок" aria-pressed="false"></button>
+                  </div>
+                  <div class="widget text scene-object" data-object="text">
+                    <ul>
+                      <li>Отлично знаем закупочное законодательстве</li>
+                      <li>Более 15&nbsp;лет участвуем в&nbsp;закупках из&nbsp;разных отраслей</li>
+                      <li>Не&nbsp;берем %&nbsp;от&nbsp;выигрыша</li>
+                    </ul>
+                    <button type="button" class="widget-target" aria-label="Выбрать Текст" aria-pressed="false"></button>
+                  </div>
+                  <div class="widget button scene-object" data-object="button">
+                    <button type="button" class="widget-target slide-button" aria-label="Выбрать кнопку «Следующий слайд»" aria-pressed="false">Следующий слайд</button>
+                  </div>
+                  <div class="widget image scene-object" data-object="image">
+                    <div class="picture"><img src="./assets/c11cbd7acae61603.png" alt="Руководитель направления «Сопровождение торгов»" draggable="false"></div>
+                    <button type="button" class="widget-target" aria-label="Выбрать Изображение" aria-pressed="false"></button>
+                  </div>
+                </div>
+              </section>
+            </main>
+
+            <aside class="right-sidebar" aria-label="Правый сайдбар">
+              <div class="sidebar-tools" id="sidebar-tools"></div>
+              <button type="button" class="help" aria-label="Справка" aria-disabled="true" tabindex="-1"><img src="./assets/028c97a85a8a662e.svg" alt=""></button>
+            </aside>
+
+            <div id="selection-toolbar" class="selection-toolbar" role="group" hidden></div>
+          </div>
+          <div class="recording" aria-label="Текущее поведение" hidden>
+            <div class="recording-notes"></div>
+            <video controls preload="metadata" hidden></video>
+          </div>
+        </div>
+
+        <aside class="system-panel" aria-labelledby="system-title">
+          <div class="system-device">
+            <span class="system-device-icon"><img src="./assets/6ba1e7992e080c15.svg" alt=""></span>
+            <span class="system-device-size">1600х900&nbsp; монитор</span>
+          </div>
+          <div class="system-options">
+            <h2 id="system-title">ДОРАБОТКИ ВИДЖЕТА БЛОК</h2>
+            <div class="system-group" aria-label="Доработка" role="radiogroup">
+              <label class="system-option"><input type="radio" name="demo-scenario" value="magnets" checked>Магнитные точки + D&amp;D</label>
+              <label class="system-option"><input type="radio" name="demo-scenario" value="guides">Направляющие</label>
+              <label class="system-option"><input type="radio" name="demo-scenario" value="arrows">Перемещение стрелками</label>
+              <label class="system-option"><input type="radio" name="demo-scenario" value="units">Единицы выравнивания</label>
+              <label class="system-option"><input type="radio" name="demo-scenario" value="scale">Скейл текста</label>
+              <label class="system-option"><input type="radio" name="demo-scenario" value="copy">Копирование/вставка виджетов</label>
+              <label class="system-option"><input type="radio" name="demo-scenario" value="summary">Сводная доработок</label>
+            </div>
+            <div class="system-group" aria-label="Режим просмотра" role="radiogroup">
+              <label class="system-option"><input type="radio" name="demo-mode" value="current">Как сейчас</label>
+              <label class="system-option"><input type="radio" name="demo-mode" value="proposed" checked>Как предлагаем</label>
+            </div>
+          </div>
+          <footer class="system-credit"><div><span>Design:</span> Юров Максим</div></footer>
+        </aside>
+      </div>
+    </div>
+  </body>
+</html>
