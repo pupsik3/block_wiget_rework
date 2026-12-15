@@ -1,4 +1,5 @@
 import { blockSpace, snapGuidePosition, snapPosition, snapResizeSize } from './magnets.js?v=scale-variants-1';
+import { anchoredResize, appliedAngle, bearingDelta, pointerBearing, rectCenter, resizeFraction, rotationBounds, turnVector } from './rotation.js?v=rotation-1';
 
 const assets = './assets/';
 
@@ -110,11 +111,43 @@ const toolbarIcon = (label, code) => visualControl(label, glyph(code), 'toolbar-
 const toolbarAsset = (label, file) => visualControl(label, artwork(file), 'toolbar-icon');
 const swatch = (className) => visualControl('Выбрать цвет', `<span class="swatch ${className}"></span>`, 'toolbar-icon');
 
-const textPresets = { heading: 'Заголовок 1', text: 'Основной текст' };
+function textFontSize(widget) {
+  return parseFloat(getComputedStyle(widget.querySelector('h1, ul')).fontSize);
+}
 
-function textTools(style) {
+const textPresets = {
+  heading: { label: 'Заголовок 1', size: textFontSize(objects.get('heading')) },
+  text: { label: 'Основной текст', size: textFontSize(objects.get('text')) },
+};
+
+const styleChanges = document.createElement('section');
+styleChanges.id = 'text-style-changes';
+styleChanges.className = 'text-style-changes';
+styleChanges.setAttribute('role', 'dialog');
+styleChanges.setAttribute('aria-labelledby', 'text-style-changes-title');
+styleChanges.hidden = true;
+styleChanges.innerHTML = `
+  <span class="text-style-changes-nose">${artwork('62f4f29371b3ac36.svg')}${artwork('26f9dfe6f8c94184.svg')}</span>
+  <p id="text-style-changes-title">Изменены:</p>
+  <p class="text-style-changes-size">Размер текста - <span data-text-style-size></span></p>
+  <div class="text-style-changes-actions">
+    ${[
+      ['Обновить текущий стиль', 'e62c'],
+      ['Сохранить как новый', 'e628'],
+      ['Сбросить изменения', 'e629'],
+    ].map(([label, icon]) => visualControl(label, `${glyph(icon, 'small')}${label}`, 'style-change-action')).join('')}
+  </div>
+  ${control('Закрыть изменения текстового стиля', '', 'text-style-changes-close')}`;
+editor.append(styleChanges);
+const styleChangesSize = styleChanges.querySelector('[data-text-style-size]');
+let informerCloseTimer;
+
+function textTools({ label }) {
+  const style = visualControl(label, `<span data-text-style>${label}</span>${glyph('e9aa', 'small')}`, 'toolbar-style');
+  const informer = control('Изменения текстового стиля', artwork('d4ac06b8b1de06e7.svg'), 'text-style-informer',
+    'data-text-style-informer aria-controls="text-style-changes" aria-expanded="false" hidden');
   return [
-    back, visualControl(style, `<span data-text-style>${style}</span>${glyph('e9aa', 'small')}`, 'toolbar-style'),
+    back, `<div class="toolbar-style-anchor">${style}${informer}</div>`,
     toolbarIcon('Редактировать', 'eac9'), clickAction, swatch('ink'),
     toolbarAsset('Выравнивание', '090a264f52d3451c.svg'), settings, position, remove, more,
   ];
@@ -193,7 +226,34 @@ const resizeHitArea = document.createElement('div');
 resizeHitArea.className = 'resize-hit-area';
 resizeHitArea.setAttribute('aria-hidden', 'true');
 resizeHitArea.innerHTML = Object.keys(resizeDirections).map(side => `<span data-resize-handle="${side}"></span>`).join('');
-const scaledText = new WeakSet();
+const resizeSurface = document.createElement('div');
+resizeSurface.className = 'resize-surface';
+resizeSurface.append(resizeHitArea);
+
+const rotationControl = document.createElement('button');
+rotationControl.type = 'button';
+rotationControl.className = 'rotation-control';
+rotationControl.tabIndex = -1;
+rotationControl.setAttribute('aria-label', 'Повернуть виджет');
+rotationControl.innerHTML = glyph('e609', 'tiny');
+rotationControl.hidden = true;
+block.append(rotationControl);
+
+const angleBadge = document.createElement('span');
+angleBadge.className = 'angle-badge';
+angleBadge.hidden = true;
+editor.append(angleBadge);
+
+const angles = new WeakMap();
+
+function widgetAngle(widget) {
+  return angles.get(widget) ?? 0;
+}
+
+function setWidgetAngle(widget, angle) {
+  angles.set(widget, angle);
+  widget.style.rotate = angle ? `${angle}deg` : '';
+}
 
 const guideLayer = document.createElement('div');
 guideLayer.className = 'guide-layer';
@@ -292,7 +352,7 @@ settingsPanel.innerHTML = `
       </div>
     </div>
     <div class="block-settings-group block-settings-row">
-      <span id="alignment-units-label">Отступы виджетов в блоке</span>
+      <span id="alignment-units-label">Отступы в блоке</span>
       <div class="panel-units" role="radiogroup" aria-labelledby="alignment-units-label">
         <label><input type="radio" name="alignment-unit" value="px" checked>px</label>
         <label><input type="radio" name="alignment-unit" value="%">%</label>
@@ -383,7 +443,7 @@ function captureScene() {
     widget,
     style: widget.style.cssText,
     resized: widget.hasAttribute('data-resized'),
-    scaled: scaledText.has(widget),
+    angle: widgetAngle(widget),
   }));
   const unitPositions = [...unitsPositions].map(([widget, offset]) => [widget, { ...offset }]);
   const savedGuides = guides.map(guide => ({ guide, position: guide.position }));
@@ -406,12 +466,11 @@ function restoreScene(saved, preferred = saved.selected) {
     }
   }
   widgets = nextWidgets;
-  for (const { widget, style, resized, scaled } of saved.entries) {
+  for (const { widget, style, resized, angle } of saved.entries) {
     objects.set(widget.dataset.object, widget);
     widget.style.cssText = style;
+    setWidgetAngle(widget, angle);
     widget.toggleAttribute('data-resized', resized);
-    if (scaled) scaledText.add(widget);
-    else scaledText.delete(widget);
   }
   syncWidgetLayers();
 
@@ -566,7 +625,7 @@ function copySelectedWidget() {
   const template = source.cloneNode(true);
   template.removeAttribute('data-outline');
   template.querySelector(':scope > .widget-target').setAttribute('aria-pressed', 'false');
-  copiedWidget = { source, template, offset: { ...unitsPositions.get(source) }, unit: alignmentUnit, scaled: scaledText.has(source) };
+  copiedWidget = { source, template, offset: { ...unitsPositions.get(source) }, unit: alignmentUnit, angle: widgetAngle(source) };
   return true;
 }
 
@@ -577,10 +636,11 @@ function pasteWidget() {
   const id = `widget-${nextWidgetId++}`;
   widget.dataset.object = id;
   widget.setAttribute('data-widget-copy', '');
-  widgets.unshift(widget);
+  const layer = copiedWidget.angle ? widgets.indexOf(copiedWidget.source) : 0;
+  widgets.splice(layer, 0, widget);
   objects.set(id, widget);
   syncWidgetLayers();
-  if (copiedWidget.scaled) scaledText.add(widget);
+  setWidgetAngle(widget, copiedWidget.angle);
   const space = blockSpace(block);
   const offset = { ...copiedWidget.offset };
   convertUnitOffset(offset, space, copiedWidget.unit, alignmentUnit);
@@ -610,8 +670,10 @@ function deleteSelectedWidget() {
 }
 
 function paintWidgetOutlines(outlines) {
-  widgetOutlines.innerHTML = outlines.map(({ rect, outline }) =>
-    `<span class="scene-object" data-outline="${outline}" style="left:${rect.x}px;top:${rect.y}px;width:${rect.width}px;height:${rect.height}px"></span>`).join('');
+  const frame = ({ x, y, width, height }, outline, angle = 0) =>
+    `<span class="scene-object" data-outline="${outline}" style="left:${x}px;top:${y}px;width:${width}px;height:${height}px;rotate:${angle}deg"></span>`;
+  widgetOutlines.innerHTML = outlines.map(({ rect, outline, angle }) =>
+    (angle && outline !== 'hover' ? frame(rotationBounds(rect, angle), 'ancestor') : '') + frame(rect, outline, angle)).join('');
 }
 
 function updateOutlines() {
@@ -646,21 +708,8 @@ function updateOutlines() {
   for (const [name, element] of objects) element.dataset.outline = edge[name] || '';
   const space = blockSpace(block);
   paintWidgetOutlines(widgets.filter(widget => edge[widget.dataset.object]).map(widget => ({
-    rect: space.rect(widget), outline: edge[widget.dataset.object],
+    rect: space.rect(widget), outline: edge[widget.dataset.object], angle: widgetAngle(widget),
   })));
-}
-
-function syncTextStyleLabel(widget) {
-  const label = toolbar.querySelector('[data-text-style]');
-  if (!label) return;
-  let style = textPresets[widget.dataset.widgetType];
-  if (scaledText.has(widget)) {
-    const { fontSize, fontFamily } = getComputedStyle(widget.querySelector('h1, ul'));
-    const family = fontFamily.split(',')[0].replace(/^['"]|['"]$/g, '');
-    style = `${family} · ${Math.round(parseFloat(fontSize))}`;
-  }
-  label.textContent = style;
-  label.parentElement.setAttribute('aria-label', style);
 }
 
 function resizeBounds(space) {
@@ -671,9 +720,94 @@ function resizeBounds(space) {
   return { left: topLeft.x, top: topLeft.y, right: bottomRight.x, bottom: bottomRight.y };
 }
 
+function closeStyleChanges() {
+  clearTimeout(informerCloseTimer);
+  styleChanges.hidden = true;
+  toolbar.querySelector('[data-text-style-informer]')?.setAttribute('aria-expanded', 'false');
+}
+
+function placeStyleChanges(marker) {
+  const surface = editor.getBoundingClientRect();
+  const canvas = canvasPage.getBoundingClientRect();
+  const anchor = marker.getBoundingClientRect();
+  const scale = surface.width / editor.clientWidth;
+  const gap = parseFloat(getComputedStyle(styleChanges).getPropertyValue('--informer-gap'));
+  const height = styleChanges.offsetHeight;
+  const above = (anchor.top - canvas.top) / scale - gap;
+  const below = (surface.bottom - anchor.bottom) / scale - gap;
+  const opensAbove = above >= height || (below < height && above > below);
+  styleChanges.toggleAttribute('data-above', opensAbove);
+  const center = (anchor.left + anchor.width / 2 - surface.left) / scale;
+  const leftLimit = (canvas.left - surface.left) / scale;
+  const rightLimit = (canvas.right - surface.left) / scale - styleChanges.offsetWidth;
+  const left = Math.max(leftLimit, Math.min(center - 20, rightLimit));
+  const top = opensAbove ? (anchor.top - surface.top) / scale - gap - height : (anchor.bottom - surface.top) / scale + gap;
+  styleChanges.style.left = `${left}px`;
+  styleChanges.style.top = `${top}px`;
+  styleChanges.style.setProperty('--informer-anchor', `${center - left}px`);
+}
+
+function openStyleChanges(marker) {
+  clearTimeout(informerCloseTimer);
+  if (marker.hidden || toolbar.hidden || gesture) return;
+  styleChanges.hidden = false;
+  marker.setAttribute('aria-expanded', 'true');
+  placeStyleChanges(marker);
+}
+
+function syncStyleInformer(widget) {
+  const marker = toolbar.querySelector('[data-text-style-informer]');
+  if (!marker) return;
+  const size = textFontSize(widget);
+  marker.hidden = size === textPresets[widget.dataset.widgetType].size;
+  if (marker.hidden) closeStyleChanges();
+  else {
+    styleChangesSize.textContent = String(size);
+    if (!styleChanges.hidden) placeStyleChanges(marker);
+  }
+}
+
+function scheduleStyleChangesClose(nextTarget) {
+  if (nextTarget && (styleChanges.contains(nextTarget) || nextTarget.closest?.('[data-text-style-informer]'))) return;
+  clearTimeout(informerCloseTimer);
+  informerCloseTimer = setTimeout(closeStyleChanges, 110);
+}
+
+toolbar.addEventListener('pointerover', (event) => {
+  const marker = event.target.closest('[data-text-style-informer]');
+  if (marker && !marker.contains(event.relatedTarget)) openStyleChanges(marker);
+});
+toolbar.addEventListener('pointerout', (event) => {
+  const marker = event.target.closest('[data-text-style-informer]');
+  if (marker && !marker.contains(event.relatedTarget)) scheduleStyleChangesClose(event.relatedTarget);
+});
+toolbar.addEventListener('click', (event) => {
+  const marker = event.target.closest('[data-text-style-informer]');
+  if (marker) openStyleChanges(marker);
+});
+styleChanges.addEventListener('pointerenter', () => clearTimeout(informerCloseTimer));
+styleChanges.addEventListener('pointerleave', (event) => scheduleStyleChangesClose(event.relatedTarget));
+styleChanges.querySelector('.text-style-changes-close').addEventListener('click', closeStyleChanges);
+
+function placeRotationControl(rect, angle) {
+  const center = rectCenter(rect);
+  const corner = turnVector(-rect.width / 2 - 18, rect.height / 2 + 2, angle);
+  Object.assign(rotationControl.style, {
+    left: `${center.x + corner.x}px`, top: `${center.y + corner.y}px`, rotate: `${angle}deg`,
+  });
+}
+
+function resizeCursor(direction, angle) {
+  const [x, y] = resizeDirections[direction];
+  const bearing = Math.atan2(y, x) * 180 / Math.PI + angle;
+  const index = ((Math.round(bearing / 45) % 4) + 4) % 4;
+  return ['ew-resize', 'nwse-resize', 'ns-resize', 'nesw-resize'][index];
+}
+
 function renderSelection(magneticLines = '') {
   const dragging = Boolean(gesture?.started);
   const widget = parentOf(selected) === 'block' ? objects.get(selected) : null;
+  if (dragging || !widget) closeStyleChanges();
   toolbar.hidden = !selected || dragging;
   if (!toolbar.hidden) {
     const surface = editor.getBoundingClientRect();
@@ -686,25 +820,31 @@ function renderSelection(magneticLines = '') {
     toolbar.style.left = `${(target.left - surface.left) / scale}px`;
     toolbar.style.top = `${(target.top - surface.top) / scale + (below ? toolbarGap : -toolbarGap)}px`;
   }
-  if (!widget || dragging) resizeHitArea.remove();
+  if (!widget || dragging) {
+    resizeSurface.remove();
+    resizeHitArea.remove();
+  }
+  rotationControl.hidden = !widget || (dragging && !gesture.rotation);
   for (const handle of guideHandles) handle.hidden = selected !== 'block' || dragging;
   if (dragging) {
     marks.replaceChildren();
   } else if (widget) {
     const space = blockSpace(block);
     const rect = space.rect(widget);
-    for (const [key, value] of Object.entries(rect)) resizeHitArea.style.setProperty(`--resize-hit-${key}`, `${value}px`);
+    const angle = widgetAngle(widget);
     const bounds = resizeBounds(space);
-    const clip = {
-      top: bounds.top - rect.y,
-      right: rect.x + rect.width - bounds.right,
-      bottom: rect.y + rect.height - bounds.bottom,
-      left: bounds.left - rect.x,
-    };
-    for (const [key, value] of Object.entries(clip)) resizeHitArea.style.setProperty(`--resize-clip-${key}`, `${value}px`);
-    if (!resizeHitArea.isConnected) block.append(resizeHitArea);
-    marks.innerHTML = spacingLines(widget, rect, space) + magneticLines;
-    syncTextStyleLabel(widget);
+    Object.assign(resizeSurface.style, { left: `${bounds.left}px`, top: `${bounds.top}px`, width: `${bounds.right - bounds.left}px`, height: `${bounds.bottom - bounds.top}px` });
+    const hitRect = { ...rect, x: rect.x - bounds.left, y: rect.y - bounds.top };
+    for (const [key, value] of Object.entries(hitRect)) resizeHitArea.style.setProperty(`--resize-hit-${key}`, `${value}px`);
+    resizeHitArea.style.rotate = `${angle}deg`;
+    for (const handle of resizeHitArea.children) handle.style.cursor = angle ? resizeCursor(handle.dataset.resizeHandle, angle) : '';
+    if (!resizeHitArea.isConnected) {
+      resizeSurface.append(resizeHitArea);
+      block.append(resizeSurface);
+    }
+    placeRotationControl(rect, angle);
+    marks.innerHTML = spacingLines(widget, rotationBounds(rect, angle), space) + magneticLines;
+    syncStyleInformer(widget);
   } else {
     marks.innerHTML = selected === 'block' ? blockIndicators : '';
   }
@@ -716,6 +856,8 @@ function renderSelection(magneticLines = '') {
 
 function select(next) {
   if (selected === next) return;
+  if (gesture?.rotation) finishDrag();
+  closeStyleChanges();
   setBlockSettingsOpen(false);
   if (selected) objects.get(selected)?.querySelector(':scope > .widget-target').setAttribute('aria-pressed', 'false');
   selected = next;
@@ -752,7 +894,10 @@ scene.addEventListener('pointermove', (event) => {
 scene.addEventListener('pointerleave', () => hover(null));
 scene.addEventListener('pointercancel', () => hover(null));
 
-editor.addEventListener('pointerdown', () => { ignoreDragClick = false; });
+editor.addEventListener('pointerdown', (event) => {
+  ignoreDragClick = false;
+  if (!styleChanges.contains(event.target) && !event.target.closest('[data-text-style-informer]')) closeStyleChanges();
+});
 
 editor.addEventListener('click', (event) => {
   if (ignoreDragClick && event.detail > 0) {
@@ -809,6 +954,49 @@ editor.addEventListener('click', (event) => {
 
 const DRAG_START_DISTANCE = 4;
 
+function showRotationAngle(rotation, angle) {
+  const surface = editor.getBoundingClientRect();
+  const scale = surface.width / editor.clientWidth;
+  angleBadge.textContent = `${angle}°`;
+  angleBadge.style.left = `${(rotation.clientX - surface.left) / scale + 11}px`;
+  angleBadge.style.top = `${(rotation.clientY - surface.top) / scale + 11}px`;
+  angleBadge.hidden = false;
+}
+
+function paintRotation(space) {
+  const { widget, rotation } = gesture;
+  const angle = appliedAngle(rotation.raw, rotation.shift);
+  if (angle !== widgetAngle(widget)) {
+    gesture.started = true;
+    setWidgetAngle(widget, angle);
+    const rect = space.rect(widget);
+    renderSelection();
+    placeRotationControl(rect, angle);
+    paintWidgetOutlines([{ rect, outline: 'selected', angle }]);
+    marks.innerHTML = spacingLines(widget, rotationBounds(rect, angle), space);
+  }
+  showRotationAngle(rotation, angle);
+}
+
+function trackRotation(space, point, event) {
+  const { rotation } = gesture;
+  const bearing = pointerBearing(rotation.center, point);
+  if (bearing !== null) {
+    if (rotation.bearing !== null) {
+      const step = bearingDelta(rotation.bearing, bearing);
+      rotation.raw += step;
+      rotation.moved ||= Math.abs(step) > 1e-8;
+    }
+    rotation.bearing = bearing;
+  }
+  const shiftChanged = rotation.shift !== event.shiftKey;
+  rotation.clientX = event.clientX;
+  rotation.clientY = event.clientY;
+  rotation.shift = event.shiftKey;
+  if (rotation.moved || shiftChanged) paintRotation(space);
+  else showRotationAngle(rotation, widgetAngle(gesture.widget));
+}
+
 function resizeStart(widget, direction, space, point) {
   const content = widget.querySelector('h1, ul');
   const frame = getComputedStyle(widget.querySelector('.slide-button') ?? widget);
@@ -817,7 +1005,6 @@ function resizeStart(widget, direction, space, point) {
   if (content) {
     const font = getComputedStyle(content);
     text = {
-      content,
       metrics: {
         'font-size': number(font.fontSize),
         'line-height': number(font.lineHeight),
@@ -832,6 +1019,7 @@ function resizeStart(widget, direction, space, point) {
     direction,
     point,
     text,
+    angle: widgetAngle(widget),
     origin: space.rect(widget),
     style: widget.style.cssText,
     resized: widget.hasAttribute('data-resized'),
@@ -845,6 +1033,18 @@ block.addEventListener('pointerdown', (event) => {
   const space = blockSpace(block);
   const point = space.point(event.clientX, event.clientY);
   const pointer = { id: event.pointerId, clientX: event.clientX, clientY: event.clientY };
+  if (rotationControl.contains(event.target) && parentOf(selected) === 'block') {
+    event.preventDefault();
+    const widget = objects.get(selected);
+    const angle = widgetAngle(widget);
+    const center = rectCenter(space.rect(widget));
+    const rotation = { ...pointer, center, angle, raw: angle, bearing: pointerBearing(center, point), shift: event.shiftKey };
+    gesture = { ...pointer, widget, rotation, before: captureScene() };
+    block.setPointerCapture(event.pointerId);
+    editor.setAttribute('data-rotating', '');
+    showRotationAngle(rotation, angle);
+    return;
+  }
   const direction = event.target.closest('[data-resize-handle]')?.dataset.resizeHandle;
   if (direction) {
     event.preventDefault();
@@ -868,9 +1068,10 @@ block.addEventListener('pointerdown', (event) => {
   if (!widgets.includes(widget) || !space.contains(point)) return;
 
   const origin = space.rect(widget);
+  const footprint = rotationBounds(origin, widgetAngle(widget));
   gesture = {
-    ...pointer, widget, origin,
-    grab: { x: point.x - origin.x, y: point.y - origin.y },
+    ...pointer, widget, origin, footprint,
+    grab: { x: point.x - footprint.x, y: point.y - footprint.y },
   };
 });
 
@@ -881,6 +1082,7 @@ function startDrag() {
   if (!settingsPanel.hidden) setBlockSettingsOpen(false);
   if (resize) {
     editor.dataset.resizing = resize.direction;
+    if (resize.angle) editor.style.setProperty('--resize-cursor', resizeCursor(resize.direction, resize.angle));
     renderSelection();
     return;
   }
@@ -938,7 +1140,8 @@ function magnetGuide(axis, match, rect) {
 }
 
 function describeWidget(element, space) {
-  return { ...space.rect(element), isBlock: false, baselines: space.baselines(element) };
+  const angle = widgetAngle(element);
+  return { ...rotationBounds(space.rect(element), angle), isBlock: false, baselines: angle ? [] : space.baselines(element) };
 }
 
 function guideTargetsInPixels(space) {
@@ -950,10 +1153,17 @@ function highlightSnappedGuides(...matches) {
   for (const guide of guides) guide.button.toggleAttribute('data-snapped', aligned.has(guide.button));
 }
 
+function exactSpatialMatches(rect, targets, space, guides = [], distance = 0) {
+  const grab = {
+    x: Math.min(Math.max(0, -rect.x), space.width - rect.x),
+    y: Math.min(Math.max(0, -rect.y), space.height - rect.y),
+  };
+  return snapPosition(rect, rect, targets, space, grab, { distance, guides });
+}
+
 function exactWidgetGuides(widget, space, rect = describeWidget(widget, space)) {
   const targets = widgets.filter(other => other !== widget).map(other => describeWidget(other, space));
-  const grab = { x: Math.max(0, -rect.x), y: Math.max(0, -rect.y) };
-  const exact = snapPosition(rect, rect, targets, space, grab, { distance: 0 });
+  const exact = exactSpatialMatches(rect, targets, space);
   return magnetGuide('x', exact.x, rect) + magnetGuide('y', exact.y, rect);
 }
 
@@ -961,6 +1171,13 @@ const arrowMoves = { ArrowLeft: ['x', -1], ArrowRight: ['x', 1], ArrowUp: ['y', 
 const shortcutKeys = { KeyC: 'c', KeyV: 'v', KeyZ: 'z' };
 
 document.addEventListener('keydown', (event) => {
+  if (gesture?.rotation) {
+    if (event.key === 'Shift' && !gesture.rotation.shift) {
+      gesture.rotation.shift = true;
+      paintRotation(blockSpace(block));
+    }
+    return;
+  }
   if (event.defaultPrevented || event.isComposing || event.shiftKey || event.altKey) return;
   if (event.ctrlKey || event.metaKey) {
     const target = event.target;
@@ -983,6 +1200,7 @@ document.addEventListener('keydown', (event) => {
   event.preventDefault();
   const space = blockSpace(block);
   const moving = describeWidget(widget, space);
+  const modelRect = space.rect(widget);
   const [axis, direction] = arrowMoves[event.key];
   const size = axis === 'x' ? 'width' : 'height';
   const max = Math.max(0, space[size] - moving[size]);
@@ -990,9 +1208,15 @@ document.addEventListener('keydown', (event) => {
   if (value === moving[axis]) return;
   const before = captureScene();
   const rect = { ...moving, [axis]: value };
-  saveUnitPosition(widget, rect, space, axis);
+  saveUnitPosition(widget, { ...modelRect, [axis]: modelRect[axis] + value - moving[axis] }, space, axis);
   renderSelection(exactWidgetGuides(widget, space, rect));
   recordChange(before);
+});
+
+document.addEventListener('keyup', (event) => {
+  if (event.key !== 'Shift' || !gesture?.rotation || event.shiftKey) return;
+  gesture.rotation.shift = false;
+  paintRotation(blockSpace(block));
 });
 
 function moveGuide(space, point) {
@@ -1011,21 +1235,23 @@ function moveGuide(space, point) {
 }
 
 function moveDrag(space, point) {
-  const { widget, preview, grab } = gesture;
+  const { widget, preview, grab, origin, footprint } = gesture;
   const targets = widgets.filter(other => other !== widget).map(other => describeWidget(other, space));
   const result = snapPosition({ x: point.x - grab.x, y: point.y - grab.y }, describeWidget(widget, space), targets, space, grab, {
     guides: guideTargetsInPixels(space),
   });
   const { rect } = result;
+  const delta = { x: rect.x - footprint.x, y: rect.y - footprint.y };
+  const previewRect = { ...origin, x: origin.x + delta.x, y: origin.y + delta.y };
   highlightSnappedGuides(result.x, result.y);
 
   // The committed widget stays in place until pointerup.
-  preview.style.transform = `translate(${rect.x - gesture.origin.x}px, ${rect.y - gesture.origin.y}px)`;
-  paintWidgetOutlines([{ rect, outline: 'selected' }]);
+  preview.style.translate = `${delta.x}px ${delta.y}px`;
+  paintWidgetOutlines([{ rect: previewRect, outline: 'selected', angle: widgetAngle(widget) }]);
   marks.innerHTML = spacingLines(widget, rect, space, { showLabels: true, percentages: usesPercentageAlignment() })
     + magnetGuide('x', result.x, rect) + magnetGuide('y', result.y, rect);
   hideLabelsThatDoNotFit();
-  gesture.result = result;
+  gesture.result = previewRect;
 }
 
 function restoreResize(widget, resize) {
@@ -1053,8 +1279,130 @@ function renderedResizeMatch(axis, rect, limits, targets, space, guideTargets) {
   return actual.distance <= tolerance ? actual.match : null;
 }
 
+function applyResizeFrame(widget, rect, text, fontSize, height, bottomLimit) {
+  const properties = {
+    width: `${rect.width}px`, height,
+    'max-height': bottomLimit === undefined ? 'none' : `${bottomLimit - rect.y}px`,
+  };
+  for (const [key, value] of Object.entries(text?.metrics ?? {})) {
+    properties[key] = `${value * (fontSize / text.metrics['font-size'])}px`;
+  }
+  if (text) properties['font-size'] = `${fontSize}px`;
+  for (const [key, value] of Object.entries(properties)) widget.style.setProperty(`--resize-${key}`, value);
+  widget.setAttribute('data-resized', '');
+  widget.style.left = `${rect.x}px`;
+  widget.style.top = `${rect.y}px`;
+}
+
+function snapRotatedFrame(rect, resize, axes, targets, space, guideTargets, bounds, minSize) {
+  const { origin, angle } = resize;
+  const widthDelta = rect.width - origin.width;
+  const heightDelta = rect.height - origin.height;
+  const travel = Math.max(Math.abs(widthDelta), Math.abs(heightDelta));
+  if (travel < .01) return rect;
+  const step = { width: widthDelta / travel, height: heightDelta / travel };
+  const footprint = rotationBounds(rect, angle);
+  const initial = rotationBounds(origin, angle);
+  const frameAt = (offset) => anchoredResize(origin, rect.width + step.width * offset, rect.height + step.height * offset, ...axes, angle);
+  const probe = rotationBounds(frameAt(1), angle);
+  let best;
+  for (const [axis, extent] of [['x', 'width'], ['y', 'height']]) {
+    for (const portion of [0, .5, 1]) {
+      const coordinate = footprint[axis] + footprint[extent] * portion;
+      const speed = probe[axis] + probe[extent] * portion - coordinate;
+      if (Math.abs(speed) < .001) continue;
+      const limits = { fixed: 0, direction: 1, min: -Infinity, max: Infinity };
+      const snap = snapResizeSize(axis, coordinate, limits, targets, space, guideTargets);
+      if (!snap.match || (best && snap.distance >= best.distance)) continue;
+      const candidate = frameAt((snap.size - coordinate) / speed);
+      if (candidate.width < minSize.width || candidate.height < minSize.height) continue;
+      if (resizeFraction(initial, rotationBounds(candidate, angle), bounds) < 1 - 1e-8) continue;
+      best = { rect: candidate, distance: snap.distance };
+    }
+  }
+  return best?.rect ?? rect;
+}
+
+function moveRotatedResize(space, cursor, event) {
+  const { widget, resize } = gesture;
+  const { angle, direction, origin, point, text, minWidth, minHeight } = resize;
+  const axes = resizeDirections[direction];
+  const [horizontal, vertical] = axes;
+  const move = turnVector(cursor.x - point.x, cursor.y - point.y, -angle);
+  const dx = move.x * horizontal;
+  const dy = move.y * vertical;
+  const scalingText = text && horizontal && vertical && (event.ctrlKey || event.metaKey);
+  const proportional = widget.dataset.widgetType === 'image' || scalingText;
+  const initialFont = text?.metrics['font-size'];
+  const minFactor = scalingText ? 1 / initialFont : 0;
+  const minSize = proportional
+    ? { width: Math.max(.02, origin.width * minFactor), height: Math.max(.02, origin.height * minFactor) }
+    : { width: Math.max(.02, minWidth), height: Math.max(.02, minHeight) };
+  let width = horizontal ? Math.max(minSize.width, origin.width + dx) : origin.width;
+  let height = vertical ? Math.max(minSize.height, origin.height + dy) : origin.height;
+  if (proportional) {
+    const growth = (dx * origin.width + dy * origin.height) / ((horizontal * origin.width) ** 2 + (vertical * origin.height) ** 2);
+    const factor = Math.max(1 + growth, minSize.width / origin.width, minSize.height / origin.height);
+    width = origin.width * factor;
+    height = origin.height * factor;
+  }
+  const bounds = resizeBounds(space);
+  const initialFootprint = rotationBounds(origin, angle);
+  const frame = (w, h) => anchoredResize(origin, w, h, ...axes, angle);
+  const constrain = (w, h) => {
+    const fraction = resizeFraction(initialFootprint, rotationBounds(frame(w, h), angle), bounds);
+    return frame(origin.width + (w - origin.width) * fraction, origin.height + (h - origin.height) * fraction);
+  };
+  const autoHeight = text && horizontal && !vertical && Math.abs(width - origin.width) >= .01;
+  const measureHeight = (rect) => {
+    applyResizeFrame(widget, rect, text, initialFont, 'auto');
+    return space.rect(widget).height;
+  };
+  if (autoHeight) height = measureHeight(frame(width, height));
+  const targets = widgets.filter(other => other !== widget).map(other => describeWidget(other, space));
+  const guideTargets = guideTargetsInPixels(space);
+  const free = constrain(width, height);
+  let next = snapRotatedFrame(free, resize, axes, targets, space, guideTargets, bounds, minSize);
+  if (autoHeight) next = constrain(next.width, measureHeight(next));
+  let fontSize = initialFont;
+  if (scalingText) {
+    const scaledFont = initialFont * next.width / origin.width;
+    fontSize = Math.max(1, Math.round(scaledFont));
+    if (next === free) {
+      const byFont = (size) => frame(origin.width * size / initialFont, origin.height * size / initialFont);
+      next = byFont(fontSize);
+      if (resizeFraction(initialFootprint, rotationBounds(next, angle), bounds) < 1 - 1e-8) {
+        fontSize = Math.max(1, Math.floor(scaledFont));
+        next = byFont(fontSize);
+      }
+    }
+  }
+  const changed = Math.abs(next.width - origin.width) >= .01 || Math.abs(next.height - origin.height) >= .01;
+  if (!changed) {
+    restoreResize(widget, resize);
+  } else {
+    applyResizeFrame(widget, next, text, fontSize, `${next.height}px`);
+  }
+  const rect = space.rect(widget);
+  const footprint = { ...rotationBounds(rect, angle), baselines: [] };
+  const matches = exactSpatialMatches(footprint, targets, space, guideTargets, .04);
+  paintResizeFeedback(widget, rect, footprint, space, matches.x, matches.y);
+}
+
+function paintResizeFeedback(widget, rect, footprint, space, xMatch, yMatch) {
+  highlightSnappedGuides(xMatch, yMatch);
+  paintWidgetOutlines([{ rect, outline: 'resize', angle: widgetAngle(widget) }]);
+  marks.innerHTML = spacingLines(widget, footprint, space, { showLabels: true, percentages: usesPercentageAlignment() })
+    + magnetGuide('x', xMatch, footprint) + magnetGuide('y', yMatch, footprint);
+  hideLabelsThatDoNotFit();
+}
+
 function moveResize(space, cursor, event) {
   const { widget, resize } = gesture;
+  if (resize.angle) {
+    moveRotatedResize(space, cursor, event);
+    return;
+  }
   const { direction, origin, point, text, minWidth, minHeight } = resize;
   const [horizontal, vertical] = resizeDirections[direction];
   const dx = (cursor.x - point.x) * horizontal;
@@ -1107,18 +1455,9 @@ function moveResize(space, cursor, event) {
       restoreResize(widget, resize);
     } else {
       const previous = { style: widget.style.cssText, resized: widget.hasAttribute('data-resized') };
-      const properties = {
-        y: `${y.position - height * y.fraction}px`,
-        width: `${width}px`,
-        height: text && !scalingText && horizontal && !vertical ? 'auto' : `${height}px`,
-        'bottom-limit': `${Math.max(bounds.bottom, origin.y + origin.height)}px`,
-      };
-      for (const [key, value] of Object.entries(text?.metrics ?? {})) properties[key] = `${value * (fontSize / initialFont)}px`;
-      if (text) properties['font-size'] = `${fontSize}px`;
-      for (const [key, value] of Object.entries(properties)) widget.style.setProperty(`--resize-${key}`, value);
-      widget.setAttribute('data-resized', '');
-      widget.style.left = `${x.position - width * x.fraction}px`;
-      widget.style.top = properties.y;
+      const next = { x: x.position - width * x.fraction, y: y.position - height * y.fraction, width };
+      const renderedHeight = text && !scalingText && horizontal && !vertical ? 'auto' : `${height}px`;
+      applyResizeFrame(widget, next, text, fontSize, renderedHeight, Math.max(bounds.bottom, origin.y + origin.height));
       const rendered = space.rect(widget);
       if (rendered.width && rendered.height) visibleRect = rendered;
       else restoreResize(widget, previous);
@@ -1127,11 +1466,7 @@ function moveResize(space, cursor, event) {
   const rect = visibleRect ?? space.rect(widget);
   const xMatch = renderedResizeMatch('x', rect, horizontalLimits, targets, space, guideTargets);
   const yMatch = renderedResizeMatch('y', rect, verticalLimits, targets, space, guideTargets);
-  highlightSnappedGuides(xMatch, yMatch);
-  paintWidgetOutlines([{ rect, outline: 'resize' }]);
-  marks.innerHTML = spacingLines(widget, rect, space, { showLabels: true, percentages: usesPercentageAlignment() })
-    + magnetGuide('x', xMatch, rect) + magnetGuide('y', yMatch, rect);
-  hideLabelsThatDoNotFit();
+  paintResizeFeedback(widget, rect, rect, space, xMatch, yMatch);
 }
 
 document.addEventListener('pointermove', (event) => {
@@ -1142,6 +1477,10 @@ document.addEventListener('pointermove', (event) => {
   }
   const space = blockSpace(block);
   const point = space.point(event.clientX, event.clientY);
+  if (gesture.rotation) {
+    trackRotation(space, point, event);
+    return;
+  }
   if (!gesture.guide && !gesture.resize && !space.contains(point)) {
     ignoreDragClick = true;
     finishDrag();
@@ -1190,9 +1529,19 @@ function finishGuide(guide, position, commit) {
 
 function finishDrag(commit = false) {
   if (!gesture) return;
-  const { id, widget, preview, result, resize, guide, guidePosition, started, before, origin } = gesture;
+  const { id, widget, preview, result, rotation, resize, guide, guidePosition, started, before, origin } = gesture;
   gesture = null;
   if (block.hasPointerCapture(id)) block.releasePointerCapture(id);
+  if (rotation) {
+    angleBadge.hidden = true;
+    editor.removeAttribute('data-rotating');
+    ignoreDragClick = true;
+    hovered = null;
+    if (!commit) setWidgetAngle(widget, rotation.angle);
+    renderSelection();
+    if (commit && started) recordChange(before);
+    return;
+  }
   if (!started) return;
 
   hovered = null;
@@ -1209,11 +1558,9 @@ function finishDrag(commit = false) {
         }
         saveUnitPosition(widget, rect, space);
       }
-      if (resize.text && parseFloat(getComputedStyle(resize.text.content).fontSize) !== resize.text.metrics['font-size']) {
-        scaledText.add(widget);
-      }
     }
     delete editor.dataset.resizing;
+    editor.style.removeProperty('--resize-cursor');
     highlightSnappedGuides();
     renderSelection();
     if (commit) recordChange(before);
@@ -1232,9 +1579,9 @@ function finishDrag(commit = false) {
   for (const line of guides) line.button.removeAttribute('data-snapped');
 
   if (commit) {
-    const { x, y } = result.rect;
+    const { x, y } = result;
     if (Math.abs(x - origin.x) >= .01 || Math.abs(y - origin.y) >= .01) {
-      saveUnitPosition(widget, result.rect, blockSpace(block));
+      saveUnitPosition(widget, result, blockSpace(block));
     }
     select(widget.dataset.object);
     recordChange(before);
@@ -1244,6 +1591,12 @@ function finishDrag(commit = false) {
 
 document.addEventListener('pointerup', (event) => {
   if (gesture?.id !== event.pointerId) return;
+  if (gesture.rotation) {
+    const space = blockSpace(block);
+    trackRotation(space, space.point(event.clientX, event.clientY), event);
+    finishDrag(true);
+    return;
+  }
   if (!gesture.started) {
     finishDrag();
     return;
@@ -1270,10 +1623,13 @@ document.addEventListener('pointercancel', (event) => {
 });
 
 block.addEventListener('lostpointercapture', (event) => {
-  if (event.target === block && gesture?.id === event.pointerId && (gesture.resize || event.buttons === 0)) finishDrag();
+  if (event.target === block && gesture?.id === event.pointerId && (gesture.rotation || gesture.resize || event.buttons === 0)) finishDrag();
 });
 
-window.addEventListener('blur', () => finishDrag());
+window.addEventListener('blur', () => {
+  closeStyleChanges();
+  finishDrag();
+});
 
 const viewport = document.querySelector('.demo-viewport');
 const stage = document.querySelector('.demo-stage');

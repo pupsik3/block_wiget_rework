@@ -14,7 +14,7 @@ const contentTypes = {
   '.webm': 'video/webm',
 };
 
-const sceneFiles = new Set(['/index.html', '/editor.css', '/editor.js', '/magnets.js']);
+const sceneFiles = new Set(['/index.html', '/editor.css', '/editor.js', '/magnets.js', '/rotation.js']);
 const localAsset = /^\/(?:assets\/[a-f0-9]+\.(?:png|svg)|Fonts\/(?:Inter|cbuc-icons)\/[a-zA-Z0-9-]+\.ttf)$/;
 const localRecording = /^\/assets\/[a-zA-Z0-9_-]+\.(?:mp4|webm)$/;
 
