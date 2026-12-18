@@ -91,6 +91,7 @@ for (const line of block.querySelectorAll('h1, li')) {
 const labels = {
   block: 'Блок', heading: 'Заголовок',
   text: 'Текст', button: 'Кнопка', image: 'Изображение', navigation: 'Навигация',
+  'horizontal-stack': 'Горизонтальный стек', 'vertical-stack': 'Вертикальный стек', 'layout-block': 'Блок', multiple: 'Выбранные виджеты',
 };
 
 const back = control('Назад', glyph('e9a9'), 'toolbar-icon', 'data-back');
@@ -100,10 +101,19 @@ const more = control('Три точки', glyph('eab4'), 'toolbar-icon',
   'data-widget-menu aria-controls="widget-menu" aria-expanded="false"');
 const clickAction = visualControl('По клику', glyph('eb7e'), 'toolbar-icon');
 const position = visualControl('Положение', glyph('e63e'), 'toolbar-icon');
+const placementTool = control('Разместить на всех страницах', glyph('ea39'), 'toolbar-icon', 'data-widget-placement');
+const combineTool = control('Объединить', glyph('ebd1'), 'toolbar-icon', 'data-combine');
 
 const toolbarIcon = (label, code) => visualControl(label, glyph(code), 'toolbar-icon');
 const toolbarAsset = (label, file) => visualControl(label, artwork(file), 'toolbar-icon');
 const swatch = (className) => visualControl('Выбрать цвет', `<span class="swatch ${className}"></span>`, 'toolbar-icon');
+const stackGroups = {
+  direction: { label: 'Направление', options: [['columns', 'Колонки', 'eaee'], ['rows', 'Строки', 'eac3']] },
+  horizontal: { label: 'Положение по горизонтали', options: [['start', 'Слева', 'ebc2'], ['center', 'По центру', 'ebc5'], ['end', 'Справа', 'ebc1']] },
+  vertical: { label: 'Положение по вертикали', options: [['start', 'Сверху', 'ebc3'], ['center', 'По центру', 'ebc6'], ['end', 'Снизу', 'ebc4']] },
+};
+const stackTools = Object.entries(stackGroups).map(([group, spec]) =>
+  control(spec.label, glyph(spec.options[0][2]), 'toolbar-icon', `data-stack-setting="${group}" aria-haspopup="menu" aria-expanded="false" aria-controls="stack-menu"`));
 
 function textFontSize(widget) {
   return parseFloat(getComputedStyle(widget.querySelector('h1, ul')).fontSize);
@@ -159,7 +169,15 @@ const toolbars = {
     clickAction, settings, remove, more],
   image: imageTools,
   navigation: imageTools,
+  'horizontal-stack': [back, ...stackTools, settings, position, remove, more],
+  'vertical-stack': [back, ...stackTools, settings, position, remove, more],
+  'layout-block': [back, settings, position, remove, more],
+  multiple: [back, combineTool, remove, more],
 };
+for (const [type, tools] of Object.entries(toolbars)) {
+  if (type !== 'block' && type !== 'multiple' && tools.includes(settings) && !tools.includes(placementTool))
+    tools.splice(tools.indexOf(settings) + 1, 0, placementTool);
+}
 
 const widgetMenuTypes = {
   image: [
@@ -188,8 +206,162 @@ widgetMenu.innerHTML = `
 editor.append(widgetMenu);
 const widgetMenuRows = widgetMenu.querySelector('.widget-menu-rows');
 const widgetMenuExpander = widgetMenu.querySelector('.widget-menu-expander');
+const stackMenu = document.createElement('section');
+stackMenu.className = 'stack-menu';
+stackMenu.id = 'stack-menu';
+stackMenu.hidden = true;
+stackMenu.setAttribute('role', 'menu');
+stackMenu.innerHTML = `<div class="stack-menu-rows"></div>${control('Закрыть меню стека', artwork('bcc75d32161c2d9f.svg'), 'widget-menu-close', 'data-stack-close')}`;
+editor.append(stackMenu);
+let stackMenuGroup = null;
+
+function stackOptions(state, group) {
+  const options = stackGroups[group].options;
+  const distribution = state.direction === 'columns' ? 'horizontal' : 'vertical';
+  if (group === distribution) {
+    const icons = group === 'horizontal' ? ['ebc7', 'ebc8', 'ebc9'] : ['ebfc', 'ebfd', 'ebfe'];
+    return [...options, ...['В края', 'В края с отступом', 'С равным отступом'].map((label, index) => [null, label, icons[index]])];
+  }
+  if (group === 'vertical' && state.direction === 'columns') return [...options, [null, 'По базовой', 'ebcf']];
+  return options;
+}
+
+function syncStackControls(widget) {
+  const state = stackState(widget);
+  if (!state) return;
+  toolbar.dataset.widgetType = widget.dataset.widgetType;
+  toolbar.setAttribute('aria-label', `Тулбар — ${labels[widget.dataset.widgetType]}`);
+  for (const [group, spec] of Object.entries(stackGroups)) {
+    const button = toolbar.querySelector(`[data-stack-setting="${group}"]`);
+    const [, label, icon] = spec.options.find(([value]) => value === state[group]);
+    button?.setAttribute('aria-label', `${spec.label}: ${label}`);
+    if (button) button.innerHTML = glyph(icon);
+  }
+}
+
+function closeStackMenu(focus = false) {
+  if (stackMenu.hidden) return;
+  const trigger = toolbar.querySelector(`[data-stack-setting="${stackMenuGroup}"]`);
+  trigger?.setAttribute('aria-expanded', 'false');
+  stackMenu.hidden = true;
+  stackMenuGroup = null;
+  if (focus) trigger?.focus();
+}
+
+function positionStackMenu() {
+  if (stackMenu.hidden) return;
+  const anchor = toolbar.querySelector(`[data-stack-setting="${stackMenuGroup}"]`);
+  if (!anchor) return closeStackMenu();
+  const a = anchor.getBoundingClientRect();
+  const surface = editor.getBoundingClientRect();
+  const bar = toolbar.getBoundingClientRect();
+  const above = bar.top - 4 - stackMenu.offsetHeight;
+  const below = bar.bottom + 4;
+  const y = below + stackMenu.offsetHeight <= Math.min(window.innerHeight, surface.bottom) || above < surface.top ? below : above;
+  stackMenu.style.left = `${Math.max(8, Math.min(a.left - surface.left - 17, editor.clientWidth - stackMenu.offsetWidth - 22))}px`;
+  stackMenu.style.top = `${Math.max(0, Math.min(y, window.innerHeight - stackMenu.offsetHeight) - surface.top)}px`;
+}
+
+function openStackMenu(group, keyboard = false) {
+  const state = stackState(objects.get(selected));
+  if (!state) return;
+  const alreadyOpen = stackMenuGroup === group && !stackMenu.hidden;
+  closeWidgetMenu();
+  if (alreadyOpen) return;
+  stackMenuGroup = group;
+  stackMenu.dataset.group = group;
+  stackMenu.dataset.direction = state.direction;
+  stackMenu.setAttribute('aria-label', stackGroups[group].label);
+  stackMenu.querySelector('.stack-menu-rows').innerHTML = stackOptions(state, group).map(([value, label, icon]) => {
+    const active = value === state[group];
+    return control(label, glyph(icon) + `<span>${label}</span><span class="stack-radio">${active
+      ? artwork('5848720ea9a1f8f0.svg') : artwork('c9dc37cdcc37d552.svg') + artwork('4414f5d52b770d96.svg')}</span>`,
+      'widget-menu-item', `role="menuitemradio" aria-checked="${active}" ${value ? `data-stack-value="${value}"` : 'disabled'}`);
+  }).join('');
+  stackMenu.hidden = false;
+  toolbar.querySelector(`[data-stack-setting="${group}"]`)?.setAttribute('aria-expanded', 'true');
+  positionStackMenu();
+  if (keyboard) stackMenu.querySelector('[aria-checked="true"]')?.focus();
+}
+
+stackMenu.addEventListener('click', event => {
+  const option = event.target.closest('[data-stack-value]');
+  if (option) {
+    const group = stackMenuGroup;
+    closeStackMenu(event.detail === 0);
+    changeStackSetting(objects.get(selected), group, option.dataset.stackValue);
+  } else if (event.target.closest('[data-stack-close]')) closeStackMenu(true);
+});
+const combineMenu = document.createElement('section');
+combineMenu.className = 'combine-menu';
+combineMenu.hidden = true;
+combineMenu.setAttribute('aria-label', 'Объединить в');
+combineMenu.innerHTML = `<header><span>Объединить в</span>${control('Закрыть', artwork('98d5130d27aaba31.svg') +
+  artwork('3f4dae7daf4e0c82.svg') + artwork('62230663aa02333f.svg'), 'combine-close', 'data-combine-close')}</header>`
+  + [['horizontal-stack', 'Горизонтальный стек', 'eaee'], ['vertical-stack', 'Вертикальный стек', 'eac3'], ['layout-block', 'Блок', 'ea80']]
+    .map(([type, label, icon]) => control(label, glyph(icon) + `<span>${label}</span>`, 'widget-menu-item', `data-combine-type="${type}"`)).join('');
+editor.append(combineMenu);
+let combineAnchor;
+
+function closeCombineMenu() {
+  combineMenu.hidden = true;
+  combineAnchor = null;
+  widgetMenu.removeAttribute('data-submenu-right');
+}
+
+function positionCombineMenu() {
+  if (combineMenu.hidden || !combineAnchor) return;
+  const anchor = combineAnchor.getBoundingClientRect();
+  const surface = editor.getBoundingClientRect();
+  const direct = combineMenu.hasAttribute('data-direct');
+  let x, y;
+  if (direct) {
+    x = anchor.left - surface.left - 14;
+    y = anchor.bottom + 6;
+    if (y + combineMenu.offsetHeight > window.innerHeight) y = anchor.top - 6 - combineMenu.offsetHeight;
+  } else {
+    const menu = widgetMenu.getBoundingClientRect();
+    const left = menu.left - surface.left - combineMenu.offsetWidth;
+    const opensRight = left < 8;
+    x = opensRight ? menu.right - surface.left : left;
+    y = anchor.top - 4;
+    widgetMenu.toggleAttribute('data-submenu-right', opensRight);
+  }
+  combineMenu.style.left = `${Math.max(8, Math.min(x, editor.clientWidth - combineMenu.offsetWidth - 8))}px`;
+  combineMenu.style.top = `${Math.max(0, Math.min(y, window.innerHeight - combineMenu.offsetHeight) - surface.top)}px`;
+}
+
+function openCombineMenu(anchor, direct = false) {
+  if (!canCombine()) return;
+  if (direct) closeWidgetMenu();
+  combineMenu.toggleAttribute('data-direct', direct);
+  combineAnchor = anchor;
+  combineMenu.hidden = false;
+  positionCombineMenu();
+}
+
+combineMenu.addEventListener('click', event => {
+  const type = event.target.closest('[data-combine-type]')?.dataset.combineType;
+  if (type) {
+    closeWidgetMenu();
+    combineWidgets(type);
+  } else if (event.target.closest('[data-combine-close]')) closeWidgetMenu();
+});
+widgetMenu.addEventListener('pointerover', event => {
+  const trigger = event.target.closest('[data-widget-command="combine"]');
+  if (trigger && !trigger.disabled) openCombineMenu(trigger);
+});
+widgetMenu.addEventListener('pointerout', event => {
+  if (!combineMenu.hidden && !combineMenu.hasAttribute('data-direct') &&
+      !widgetMenu.contains(event.relatedTarget) && !combineMenu.contains(event.relatedTarget)) closeCombineMenu();
+});
+combineMenu.addEventListener('pointerleave', event => {
+  if (!combineMenu.hasAttribute('data-direct') && !widgetMenu.contains(event.relatedTarget)) closeCombineMenu();
+});
 
 function closeWidgetMenu(restoreFocus = false) {
+  closeStackMenu();
+  closeCombineMenu();
   if (widgetMenu.hidden) return;
   widgetMenu.hidden = true;
   const trigger = toolbar.querySelector('[data-widget-menu]');
@@ -198,7 +370,11 @@ function closeWidgetMenu(restoreFocus = false) {
 }
 
 function positionWidgetMenu() {
-  if (widgetMenu.hidden) return;
+  positionStackMenu();
+  if (widgetMenu.hidden) {
+    positionCombineMenu();
+    return;
+  }
   const trigger = toolbar.querySelector('[data-widget-menu]');
   const anchor = trigger.getBoundingClientRect();
   const surface = editor.getBoundingClientRect();
@@ -217,23 +393,34 @@ function positionWidgetMenu() {
   const x = anchor.left + anchor.width / 2 - surface.left - 32;
   widgetMenu.style.left = `${Math.max(8, Math.min(x, editor.clientWidth - widgetMenu.offsetWidth - 22))}px`;
   widgetMenu.style.top = `${(flip ? aboveEdge - widgetMenu.offsetHeight : belowEdge) - surface.top}px`;
+  positionCombineMenu();
 }
 
 function renderWidgetMenu() {
   const widget = objects.get(selected);
-  const type = widget.dataset.widgetType;
+  const type = selectedMany.length ? 'multiple' : widget?.dataset.widgetType;
   const shared = widgetLinks.has(widget);
   const expanded = widgetMenuExpander.getAttribute('aria-expanded') === 'true';
-  const rows = [
-    ...(widgetMenuTypes[type] ?? []),
+  const stack = stackState(widget);
+  const stackRows = stack ? Object.entries(stackGroups).map(([group, spec]) => {
+    const [, label, icon] = spec.options.find(([value]) => value === stack[group]);
+    return [label, icon, `stack-${group}`];
+  }) : [];
+  const rows = type === 'multiple' ? [
+    ['Объединить в', 'ebd1', 'combine', true], ...widgetMenuStandard,
+  ] : [
+    ...(widgetMenuTypes[type] ?? []), ...stackRows,
     ['Настроить', type === 'button' ? 'e75d' : 'e61b'],
     [shared ? 'Разместить на текущей странице' : 'Разместить на всех страницах', shared ? 'e732' : 'ea39', 'placement'],
     ['Переместить', 'e61a', null, true], ['Выровнять', 'e63e', null, true], ['Слои', 'ebf9', null, true],
     ...(expanded ? widgetMenuStandard : []),
   ];
   widgetMenu.toggleAttribute('data-shared', shared);
+  widgetMenu.toggleAttribute('data-multiple', type === 'multiple');
+  widgetMenuExpander.hidden = type === 'multiple';
   widgetMenuRows.innerHTML = rows.map(([label, icon, command, submenu]) => {
-    const enabled = command && (command !== 'paste' || pasteAnchor()) && (command !== 'delete' || canDeleteWidget(widget));
+    const enabled = command && (command !== 'combine' || canCombine()) &&
+      (command !== 'paste' || pasteAnchor()) && (command !== 'delete' || canDeleteWidget(widget));
     return control(label, `${glyph(icon)}<span>${label}</span>${submenu ? glyph('e9ab', 'small') : ''}`,
       'widget-menu-item', `${command ? `data-widget-command="${command}"` : ''} ${enabled ? '' : 'disabled'}`);
   }).join('');
@@ -251,20 +438,23 @@ function toggleWidgetMenu(trigger, keyboard) {
   widgetMenu.hidden = false;
   widgetMenuRows.scrollTop = 0;
   renderWidgetMenu();
-  if (keyboard) widgetMenuRows.querySelector('[data-widget-command="placement"]').focus();
+  if (keyboard) widgetMenuRows.querySelector('button:enabled')?.focus();
 }
 
 widgetMenu.addEventListener('click', event => {
   const action = event.target.closest('[data-widget-command]')?.dataset.widgetCommand;
   if (!action) return;
-  if (action === 'expand') {
+  if (action.startsWith('stack-')) {
+    openStackMenu(action.slice(6), event.detail === 0);
+  } else if (action === 'combine') {
+    openCombineMenu(event.target.closest('[data-widget-command="combine"]'));
+  } else if (action === 'expand') {
     const expanded = widgetMenuExpander.getAttribute('aria-expanded') === 'true';
     widgetMenuExpander.setAttribute('aria-expanded', String(!expanded));
     renderWidgetMenu();
   } else if (action === 'placement') {
+    closeWidgetMenu();
     toggleWidgetPlacement(objects.get(selected));
-    renderWidgetMenu();
-    if (event.detail === 0) widgetMenuRows.querySelector('[data-widget-command="placement"]').focus();
   } else {
     closeWidgetMenu(action === 'close');
     if (action === 'copy') copySelectedWidget();
@@ -360,6 +550,7 @@ function hideLabelsThatDoNotFit() {
 }
 
 let selected = null;
+let selectedMany = [];
 let hovered = null;
 let gesture = null;
 let ignoreDragClick = false;
@@ -383,18 +574,44 @@ function syncWidgetLayers() {
 }
 
 function sceneSnapshot(entries, selection) {
-  const key = JSON.stringify(entries.map(({ widget, ...state }) => [widget.dataset.object, state]));
+  const serialize = ({ widget, children, ...state }) => [widget.dataset.object, state, children?.map(serialize)];
+  const key = JSON.stringify(entries.map(serialize));
   return { entries, selected: selection, key };
 }
 
 function captureWidget(widget) {
   geometryStyle.cssText = widget.style.cssText;
   geometryStyle.removeProperty('--widget-depth');
-  return { widget, style: geometryStyle.cssText, resized: widget.hasAttribute('data-resized'), angle: widgetAngle(widget) };
+  const entry = { widget, style: geometryStyle.cssText, resized: widget.hasAttribute('data-resized'), angle: widgetAngle(widget) };
+  const stack = stackState(widget);
+  if (stack) entry.stack = stack;
+  const content = widget.querySelector(':scope > .container-children');
+  if (content) entry.children = [...content.children].map(captureWidget);
+  return entry;
 }
 
-function captureScene(elements = widgets, selection = selected) {
+function currentSelection() {
+  return selectedMany.length ? selectedMany.map(widget => widget.dataset.object) : selected;
+}
+
+function selectedWidgets() {
+  return selectedMany.length ? selectedMany : widgets.filter(widget => widget.dataset.object === selected);
+}
+
+function captureScene(elements = widgets, selection = currentSelection()) {
   return sceneSnapshot(elements.map(captureWidget), selection);
+}
+
+function restoreWidgetEntry(entry) {
+  const { widget, style, resized, angle, children, stack } = entry;
+  widget.style.cssText = style;
+  setWidgetAngle(widget, angle);
+  widget.toggleAttribute('data-resized', resized);
+  if (stack) setStackState(widget, stack);
+  if (children) {
+    children.forEach(restoreWidgetEntry);
+    widget.querySelector(':scope > .container-children').replaceChildren(...children.map(child => child.widget));
+  }
 }
 
 function restoreScene(saved, preferred = saved.selected) {
@@ -407,11 +624,10 @@ function restoreScene(saved, preferred = saved.selected) {
     }
   }
   widgets = nextWidgets;
-  for (const { widget, style, resized, angle } of saved.entries) {
+  for (const entry of saved.entries) {
+    const { widget } = entry;
     objects.set(widget.dataset.object, widget);
-    widget.style.cssText = style;
-    setWidgetAngle(widget, angle);
-    widget.toggleAttribute('data-resized', resized);
+    restoreWidgetEntry(entry);
     const link = widgetLinks.get(widget);
     if (link) applyLinkedGeometry(widget, link.geometry);
   }
@@ -419,8 +635,9 @@ function restoreScene(saved, preferred = saved.selected) {
   renderNavigation();
 
   hovered = null;
-  const next = preferred === null || objects.has(preferred) ? preferred : objects.has(saved.selected) ? saved.selected : null;
-  select(next);
+  const valid = preferred === null || (Array.isArray(preferred)
+    ? preferred.some(id => objects.has(id)) : objects.has(preferred));
+  restoreSelection(valid ? preferred : saved.selected);
   renderLayers();
   renderSelection();
 }
@@ -432,10 +649,10 @@ function syncHistoryButtons(currentKey) {
   resetButton.disabled = undoButton.disabled || (currentKey ?? captureScene().key) === initial.key;
 }
 
-function recordChange(before) {
+function recordChange(before, paste) {
   const after = captureScene();
   if (before.key === after.key) return;
-  addHistoryChange({ before, after }, after.key);
+  addHistoryChange({ before, after, paste }, after.key);
 }
 
 function addHistoryChange(change, currentKey) {
@@ -463,7 +680,8 @@ function restoreLocalChange(saved, previous) {
     const from = prior.get(current.widget);
     const to = desired.get(current.widget);
     if (from && !to) return [];
-    if (from && (from.style !== to.style || from.angle !== to.angle || from.resized !== to.resized)) {
+    const stackChanged = from && JSON.stringify(from.stack) !== JSON.stringify(to.stack);
+    if (from && (from.style !== to.style || from.angle !== to.angle || from.resized !== to.resized || stackChanged)) {
       geometryStyle.cssText = current.style;
       const beforeStyle = document.createElement('span').style;
       const afterStyle = document.createElement('span').style;
@@ -473,7 +691,7 @@ function restoreLocalChange(saved, previous) {
         const value = afterStyle.getPropertyValue(property);
         if (value !== beforeStyle.getPropertyValue(property)) geometryStyle.setProperty(property, value);
       }
-      return [{ widget: current.widget, style: geometryStyle.cssText,
+      return [{ ...current, ...(stackChanged ? { stack: to.stack, children: to.children } : {}), style: geometryStyle.cssText,
         angle: from.angle === to.angle ? current.angle : to.angle,
         resized: from.resized === to.resized ? current.resized : to.resized }];
     }
@@ -486,7 +704,7 @@ function restoreLocalChange(saved, previous) {
     }
   });
   const restoringWidget = saved.entries.length > previous.entries.length;
-  restoreScene(sceneSnapshot(entries, saved.selected), restoringWidget ? saved.selected : selected);
+  restoreScene(sceneSnapshot(entries, saved.selected), restoringWidget ? saved.selected : currentSelection());
 }
 
 function runHistory(action) {
@@ -499,6 +717,10 @@ function runHistory(action) {
   closeWidgetMenu();
   if (change.applyShared) change.applyShared(undoing);
   else restoreLocalChange(undoing ? change.before : change.after, undoing ? change.after : change.before);
+  if (change.paste) {
+    const { counts, slideId, count } = change.paste;
+    counts.set(slideId, count + (undoing ? 0 : 1));
+  }
   if (parentOf(selected) === 'block') {
     renderSelection(exactWidgetGuides(objects.get(selected), blockSpace(block)));
   }
@@ -529,7 +751,17 @@ function linkedGeometry(widget) {
   const { x, y } = blockSpace(block).rect(widget);
   const style = Object.fromEntries([...widget.style].filter(name => name.startsWith('--resize-'))
     .map(name => [name, widget.style.getPropertyValue(name)]));
-  return { position: { x, y }, size: { resized: widget.hasAttribute('data-resized'), style }, angle: widgetAngle(widget) };
+  const geometry = { position: { x, y }, size: { resized: widget.hasAttribute('data-resized'), style }, angle: widgetAngle(widget) };
+  const stack = stackState(widget);
+  if (stack) {
+    geometry.layout = {
+      stack, width: widget.style.getPropertyValue('--container-width'), height: widget.style.getPropertyValue('--container-height'),
+      positions: [...widget.querySelector(':scope > .container-children').children].map(child => ({
+        x: parseFloat(child.style.left), y: parseFloat(child.style.top),
+      })),
+    };
+  }
+  return geometry;
 }
 
 function setWidgetPosition(style, { x, y }) {
@@ -543,19 +775,38 @@ function writeLinkedGeometry(style, geometry) {
     if (name.startsWith('--resize-')) style.removeProperty(name);
   }
   for (const [name, value] of Object.entries(geometry.size.style)) style.setProperty(name, value);
+  if (geometry.layout) {
+    style.setProperty('--container-width', geometry.layout.width);
+    style.setProperty('--container-height', geometry.layout.height);
+  }
 }
 
 function applyLinkedGeometry(widget, geometry) {
   writeLinkedGeometry(widget.style, geometry);
   widget.toggleAttribute('data-resized', geometry.size.resized);
   setWidgetAngle(widget, geometry.angle);
+  if (geometry.layout) {
+    setStackState(widget, geometry.layout.stack);
+    [...widget.querySelector(':scope > .container-children').children].forEach((child, index) => {
+      setWidgetPosition(child.style, geometry.layout.positions[index]);
+    });
+  }
 }
 
 function entryWithLinkedGeometry(entry, geometry) {
   geometryStyle.cssText = entry.style;
   writeLinkedGeometry(geometryStyle, geometry);
   geometryStyle.rotate = geometry.angle ? `${geometry.angle}deg` : '';
-  return { widget: entry.widget, style: geometryStyle.cssText, resized: geometry.size.resized, angle: geometry.angle };
+  const result = { ...entry, style: geometryStyle.cssText, resized: geometry.size.resized, angle: geometry.angle };
+  if (geometry.layout) {
+    result.stack = geometry.layout.stack;
+    result.children = entry.children.map((child, index) => {
+      geometryStyle.cssText = child.style;
+      setWidgetPosition(geometryStyle, geometry.layout.positions[index]);
+      return { ...child, style: geometryStyle.cssText };
+    });
+  }
+  return result;
 }
 
 function updateLinkGeometry(link) {
@@ -583,7 +834,31 @@ function recordWidgetChange(widget, before) {
   addHistoryChange({ applyShared(undoing) {
     change.applied = !undoing;
     updateLinkGeometry(link);
+    if (patch.layout) renderLayers();
     renderSelection();
+  } });
+}
+
+function recordGroupMove(elements, before) {
+  const revisions = [];
+  for (const widget of elements) {
+    const link = widgetLinks.get(widget);
+    if (!link) continue;
+    const { position } = linkedGeometry(widget);
+    if (JSON.stringify(position) === JSON.stringify(link.geometry.position)) continue;
+    const revision = { patch: { position }, applied: true };
+    link.geometryChanges.push(revision);
+    updateLinkGeometry(link);
+    revisions.push({ link, revision });
+  }
+  const after = captureScene();
+  if (before.key === after.key && !revisions.length) return;
+  addHistoryChange({ applyShared(undoing) {
+    for (const { link, revision } of revisions) {
+      revision.applied = !undoing;
+      updateLinkGeometry(link);
+    }
+    restoreLocalChange(undoing ? before : after, undoing ? after : before);
   } });
 }
 
@@ -685,7 +960,8 @@ function toggleWidgetPlacement(widget) {
   recordWidgetPlacement(link, 'linked');
 }
 
-const layerIcons = { block: 'ea80', heading: 'eac9', text: 'eac9', button: 'eb7e', image: 'e9a3', navigation: 'e9ab' };
+const layerIcons = { block: 'ea80', heading: 'eac9', text: 'eac9', button: 'eb7e', image: 'e9a3', navigation: 'e9ab',
+  'horizontal-stack': 'eaee', 'vertical-stack': 'eac3', 'layout-block': 'ea80' };
 
 function renderLayers() {
   if (layersPanel.hidden) return;
@@ -700,7 +976,7 @@ function renderLayers() {
     item.innerHTML = `<div class="layer-row" data-layer-id="${id}">
       ${children ? control(expanded ? `Свернуть ${labels[type]}` : `Развернуть ${labels[type]}`,
         glyph(expanded ? 'eb8a' : 'eb89', 'tiny'), 'layer-toggle', `data-layer-toggle="${id}" aria-expanded="${expanded}" aria-controls="layers-${id}"`) : ''}
-      <button type="button" class="layer-name" data-layer-select="${id}" aria-pressed="${selected === id}">
+      <button type="button" class="layer-name" data-layer-select="${id}" aria-pressed="${selected === id || selectedMany.includes(element)}">
         ${glyph(layerIcons[type], 'small')}<span class="layer-label"></span>
       </button>
       <span class="layer-actions" aria-hidden="true">${glyph('e651')}${glyph('eb72', 'small')}</span>
@@ -752,47 +1028,64 @@ function toggleLayer(id) {
 }
 
 function copySelectedWidget() {
-  const source = objects.get(selected);
-  if (!source?.dataset.widgetType) return false;
-  const template = source.cloneNode(true);
-  template.removeAttribute('data-outline');
-  delete template.dataset.sharedWidget;
-  template.querySelector(':scope > .widget-target').setAttribute('aria-pressed', 'false');
-  copiedWidget = { source, template, angle: widgetAngle(source), link: widgetLinks.get(source) };
+  const sources = selectedWidgets();
+  if (!sources.length) return false;
+  const space = blockSpace(block);
+  copiedWidget = { slideId: presentation.activeId, counts: new Map(), items: sources.map(source => ({
+    source, template: source.cloneNode(true), angle: widgetAngle(source),
+    position: space.rect(source), link: widgetLinks.get(source),
+  })) };
   if (!widgetMenu.hidden) renderWidgetMenu();
   return true;
 }
 
 function cloneWidget(source, angle) {
   const widget = source.cloneNode(true);
-  widget.dataset.object = `widget-${nextWidgetId++}`;
-  widget.removeAttribute('data-outline');
-  delete widget.dataset.sharedWidget;
-  widget.querySelector(':scope > .widget-target').setAttribute('aria-pressed', 'false');
+  for (const element of [widget, ...widget.querySelectorAll('.widget[data-object]')]) {
+    element.dataset.object = `widget-${nextWidgetId++}`;
+    element.removeAttribute('data-outline');
+    delete element.dataset.sharedWidget;
+    element.querySelector(':scope > .widget-target').setAttribute('aria-pressed', 'false');
+    if (element !== widget) setWidgetAngle(element, parseFloat(element.style.rotate) || 0);
+  }
   setWidgetAngle(widget, angle);
   return widget;
 }
 
 function pasteAnchor() {
-  if (!copiedWidget) return null;
-  if (widgets.includes(copiedWidget.source)) return copiedWidget.source;
-  const member = copiedWidget.link?.members.get(presentation.activeId)?.widget;
-  return widgetLinks.get(member) === copiedWidget.link && widgets.includes(member) ? member : null;
+  return copiedWidget?.items.length;
 }
 
 function pasteWidget() {
-  const anchor = pasteAnchor();
-  if (!anchor) return false;
+  if (!pasteAnchor()) return false;
   const before = captureScene();
-  const widget = cloneWidget(copiedWidget.template, copiedWidget.angle);
-  const id = widget.dataset.object;
-  widget.setAttribute('data-widget-copy', '');
-  const layer = widgets.indexOf(anchor);
-  widgets.splice(layer, 0, widget);
-  objects.set(id, widget);
+  const slideId = presentation.activeId;
+  const counts = copiedWidget.counts;
+  const sameSlide = copiedWidget.slideId === slideId;
+  const count = counts.get(slideId) ?? 0;
+  const offset = 16 * (count + (sameSlide ? 1 : 0));
+  const copies = copiedWidget.items.map(({ template, angle, position }) => {
+    const widget = cloneWidget(template, angle);
+    widget.setAttribute('data-widget-copy', '');
+    setWidgetPosition(widget.style, { x: position.x + offset, y: position.y + offset });
+    objects.set(widget.dataset.object, widget);
+    return widget;
+  });
+  let layer = widgets.findIndex(widget => !widgetLinks.has(widget));
+  if (layer < 0) layer = widgets.length;
+  if (sameSlide) {
+    const index = widgets.findIndex(widget => copiedWidget.items.some(item => item.source === widget));
+    if (index >= 0) layer = index;
+  } else if (copies.length === 1) {
+    const member = copiedWidget.items[0].link?.members.get(presentation.activeId)?.widget;
+    if (widgets.includes(member)) layer = widgets.indexOf(member);
+  }
+  widgets.splice(layer, 0, ...copies);
+  counts.set(slideId, count + 1);
   syncWidgetLayers();
-  select(id);
-  recordChange(before);
+  renderNavigation();
+  selectMany(copies);
+  recordChange(before, { counts, slideId, count });
   return true;
 }
 
@@ -822,7 +1115,7 @@ function paintWidgetOutlines(outlines) {
   const frame = ({ x, y, width, height }, outline, angle, shared) =>
     `<span class="scene-object" data-outline="${outline}" ${shared ? 'data-shared' : ''} style="left:${x}px;top:${y}px;width:${width}px;height:${height}px;rotate:${angle}deg"></span>`;
   widgetOutlines.innerHTML = outlines.map(({ rect, outline, angle, shared }) =>
-    (angle && outline !== 'hover' ? frame(rotationBounds(rect, angle), 'ancestor', 0, shared) : '') +
+    (angle && (outline === 'selected' || outline === 'resize') ? frame(rotationBounds(rect, angle), 'ancestor', 0, shared) : '') +
     frame(rect, outline, angle, shared)).join('');
 }
 
@@ -838,11 +1131,12 @@ function updateOutlines() {
   const outlines = [];
   for (const widget of widgets) {
     const id = widget.dataset.object;
-    const outline = id === selected ? 'selected' : id === hovered ? 'hover' : '';
+    const outline = selectedMany.includes(widget) ? 'member' : id === selected ? 'selected' : id === hovered ? 'hover' : '';
     widget.dataset.outline = outline;
     if (outline) outlines.push({ rect: space.rect(widget), outline, angle: widgetAngle(widget),
-      shared: outline === 'selected' && widgetLinks.has(widget) });
+      shared: (outline === 'selected' || outline === 'member') && widgetLinks.has(widget) });
   }
+  if (selectedMany.length) outlines.push({ rect: multipleBounds(space), outline: 'selected', angle: 0 });
   paintWidgetOutlines(outlines);
 }
 
@@ -933,7 +1227,12 @@ function resizeCursor(direction, angle) {
 
 function renderSelection(magneticLines = '') {
   const dragging = Boolean(gesture?.started);
+  if (selectedMany.length) {
+    renderMultipleSelection(dragging, magneticLines);
+    return;
+  }
   const widget = parentOf(selected) === 'block' ? objects.get(selected) : null;
+  const layout = widget?.classList.contains('layout-container');
   const shared = widgetLinks.has(gesture?.widget ?? widget);
   toolbar.toggleAttribute('data-shared', shared);
   marks.toggleAttribute('data-shared', shared);
@@ -954,8 +1253,8 @@ function renderSelection(magneticLines = '') {
     toolbar.style.left = `${(anchorX - surface.left) / scale}px`;
     toolbar.style.top = selected === 'block' ? '0px' : `${(target.top - surface.top) / scale - toolbarGap}px`;
   }
-  if (!widget || dragging) resizeHitArea.remove();
-  rotationControl.hidden = !widget || (dragging && !gesture.rotation);
+  if (!widget || dragging || layout) resizeHitArea.remove();
+  rotationControl.hidden = !widget || layout || (dragging && !gesture.rotation);
   if (dragging) {
     marks.replaceChildren();
   } else if (widget) {
@@ -965,7 +1264,7 @@ function renderSelection(magneticLines = '') {
     for (const [key, value] of Object.entries(rect)) resizeHitArea.style.setProperty(`--resize-hit-${key}`, `${value}px`);
     resizeHitArea.style.rotate = `${angle}deg`;
     for (const handle of resizeHitArea.children) handle.style.cursor = angle ? resizeCursor(handle.dataset.resizeHandle, angle) : '';
-    if (!resizeHitArea.isConnected) block.append(resizeHitArea);
+    if (!layout && !resizeHitArea.isConnected) block.append(resizeHitArea);
     placeRotationControl(rect, angle);
     marks.innerHTML = spacingLines(widget, rotationBounds(rect, angle), space) + magneticLines;
     syncStyleInformer(widget);
@@ -974,15 +1273,25 @@ function renderSelection(magneticLines = '') {
   }
   const deleteButton = toolbar.querySelector('[data-delete-widget]');
   if (deleteButton) deleteButton.disabled = !canDeleteWidget(widget);
+  const placementButton = toolbar.querySelector('[data-widget-placement]');
+  if (placementButton) {
+    const label = shared ? 'Разместить на текущей странице' : 'Разместить на всех страницах';
+    placementButton.setAttribute('aria-label', label);
+    placementButton.setAttribute('aria-pressed', String(shared));
+    placementButton.innerHTML = glyph(shared ? 'e732' : 'ea39');
+  }
+  syncStackControls(widget);
   updateOutlines();
   positionWidgetMenu();
 }
 
 function select(next) {
-  if (selected === next) return;
+  if (selected === next && !selectedMany.length) return;
   if (gesture?.rotation) finishDrag();
   closeStyleChanges();
   closeWidgetMenu();
+  for (const widget of selectedMany) widget.querySelector(':scope > .widget-target').setAttribute('aria-pressed', 'false');
+  selectedMany = [];
   if (selected) objects.get(selected)?.querySelector(':scope > .widget-target').setAttribute('aria-pressed', 'false');
   selected = next;
   if (next) {
@@ -1005,6 +1314,176 @@ function select(next) {
   renderLayers();
 }
 
+function restoreSelection(value) {
+  if (Array.isArray(value)) selectMany(widgets.filter(widget => value.includes(widget.dataset.object)));
+  else select(objects.has(value) ? value : null);
+}
+
+function selectMany(elements) {
+  const ordered = widgets.filter(widget => elements.includes(widget));
+  if (ordered.length < 2) {
+    select(ordered[0]?.dataset.object ?? null);
+    return;
+  }
+  select(null);
+  selectedMany = ordered;
+  for (const widget of ordered) widget.querySelector(':scope > .widget-target').setAttribute('aria-pressed', 'true');
+  toolbar.dataset.owner = 'multiple';
+  toolbar.dataset.widgetType = 'multiple';
+  toolbar.setAttribute('aria-label', 'Тулбар — выбранные виджеты');
+  toolbar.innerHTML = toolbars.multiple.join('');
+  toolbar.querySelector('[data-delete-widget]').disabled = true;
+  renderSelection();
+  renderLayers();
+}
+
+function boundsOf(rects) {
+  const x = Math.min(...rects.map(rect => rect.x));
+  const y = Math.min(...rects.map(rect => rect.y));
+  return { x, y, width: Math.max(...rects.map(rect => rect.x + rect.width)) - x,
+    height: Math.max(...rects.map(rect => rect.y + rect.height)) - y, baselines: [] };
+}
+
+function multipleBounds(space, elements = selectedMany) {
+  return boundsOf(elements.map(widget => describeWidget(widget, space)));
+}
+
+function canCombine() {
+  return selectedMany.length > 1 && !selectedMany.some(widget => widgetLinks.has(widget));
+}
+
+function stackState(widget) {
+  const type = widget?.dataset.widgetType;
+  if (type !== 'horizontal-stack' && type !== 'vertical-stack') return null;
+  return {
+    direction: type === 'horizontal-stack' ? 'columns' : 'rows',
+    horizontal: widget.dataset.stackHorizontal ?? 'center',
+    vertical: widget.dataset.stackVertical ?? 'center',
+  };
+}
+
+function setStackState(widget, state) {
+  const type = state.direction === 'columns' ? 'horizontal-stack' : 'vertical-stack';
+  widget.dataset.widgetType = type;
+  widget.dataset.label = labels[type];
+  widget.dataset.stackHorizontal = state.horizontal;
+  widget.dataset.stackVertical = state.vertical;
+  widget.querySelector(':scope > .widget-target').setAttribute('aria-label', `Выбрать ${labels[type]}`);
+}
+
+function alignmentOffset(free, alignment) {
+  return Math.max(0, free) * (alignment === 'start' ? 0 : alignment === 'end' ? 1 : .5);
+}
+
+function layoutStack(widget, fit) {
+  const state = stackState(widget);
+  const horizontal = state.direction === 'columns';
+  const mainSize = horizontal ? 'width' : 'height';
+  const crossSize = horizontal ? 'height' : 'width';
+  const space = blockSpace(block);
+  const children = [...widget.querySelector(':scope > .container-children').children].map(element => {
+    const rect = space.rect(element);
+    return { element, rect, footprint: rotationBounds(rect, widgetAngle(element)) };
+  });
+  const main = children.reduce((total, child) => total + child.footprint[mainSize], 0) + (children.length - 1) * 8;
+  const cross = Math.max(...children.map(child => child.footprint[crossSize]));
+  const current = space.rect(widget);
+  const width = Math.max(horizontal ? main : cross, fit ? 0 : current.width);
+  const height = Math.max(horizontal ? cross : main, fit ? 0 : current.height);
+  widget.style.setProperty('--container-width', `${width}px`);
+  widget.style.setProperty('--container-height', `${height}px`);
+  let cursor = alignmentOffset((horizontal ? width : height) - main, horizontal ? state.horizontal : state.vertical);
+  for (const { element, rect, footprint } of children) {
+    const x = horizontal ? cursor : alignmentOffset(width - footprint.width, state.horizontal);
+    const y = horizontal ? alignmentOffset(height - footprint.height, state.vertical) : cursor;
+    setWidgetPosition(element.style, { x: x + rect.x - footprint.x, y: y + rect.y - footprint.y });
+    cursor += footprint[mainSize] + 8;
+  }
+}
+
+function changeStackSetting(widget, group, value) {
+  const state = stackState(widget);
+  if (!state || state[group] === value) return;
+  const before = captureScene();
+  setStackState(widget, { ...state, [group]: value });
+  layoutStack(widget, group === 'direction');
+  recordWidgetChange(widget, before);
+  renderLayers();
+  renderSelection();
+}
+
+function combineWidgets(type) {
+  if (!canCombine()) return;
+  const before = captureScene();
+  const space = blockSpace(block);
+  const children = [...selectedMany];
+  const positions = children.map(widget => ({
+    widget, rect: space.rect(widget), footprint: describeWidget(widget, space),
+  }));
+  const bounds = multipleBounds(space, children);
+  const stack = type === 'horizontal-stack' || type === 'vertical-stack';
+  const container = document.createElement('div');
+  container.className = 'widget layout-container scene-object';
+  container.dataset.object = `widget-${nextWidgetId++}`;
+  container.dataset.widgetType = type;
+  container.dataset.label = labels[type];
+  container.setAttribute('data-widget-copy', '');
+  setWidgetPosition(container.style, bounds);
+  container.style.setProperty('--container-width', `${bounds.width}px`);
+  container.style.setProperty('--container-height', `${bounds.height}px`);
+  const content = document.createElement('div');
+  content.className = 'container-children';
+  content.inert = true;
+  container.append(content);
+  container.insertAdjacentHTML('beforeend', `<button type="button" class="widget-target" aria-label="Выбрать ${labels[type]}" aria-pressed="false"></button>`);
+  const index = widgets.indexOf(children[0]);
+  select(null);
+  positions.forEach(({ widget, rect, footprint }, i) => {
+    const x = footprint.x - bounds.x;
+    const y = footprint.y - bounds.y;
+    setWidgetPosition(widget.style, { x: x + rect.x - footprint.x, y: y + rect.y - footprint.y });
+    widget.style.width = `${rect.width}px`;
+    widget.style.height = `${rect.height}px`;
+    widget.style.zIndex = String(children.length - i);
+    objects.delete(widget.dataset.object);
+    content.append(widget);
+  });
+  widgets = widgets.filter(widget => !children.includes(widget));
+  widgets.splice(index, 0, container);
+  objects.set(container.dataset.object, container);
+  syncWidgetLayers();
+  if (stack) {
+    setStackState(container, stackState(container));
+    layoutStack(container, true);
+  }
+  select(container.dataset.object);
+  recordChange(before);
+}
+function renderMultipleSelection(dragging, magneticLines) {
+  closeStyleChanges();
+  toolbar.removeAttribute('data-shared');
+  marks.removeAttribute('data-shared');
+  resizeHitArea.remove();
+  rotationControl.hidden = true;
+  toolbar.hidden = dragging;
+  if (dragging) {
+    closeWidgetMenu();
+    marks.replaceChildren();
+    return;
+  }
+  const space = blockSpace(block);
+  const rect = multipleBounds(space);
+  const canvas = block.getBoundingClientRect();
+  const surface = editor.getBoundingClientRect();
+  const scale = canvas.width / space.width;
+  toolbar.style.left = `${Math.min(canvas.left + rect.x * scale, canvas.right - toolbar.offsetWidth) - surface.left}px`;
+  toolbar.style.top = `${canvas.top + rect.y * scale - surface.top - 6}px`;
+  toolbar.querySelector('[data-combine]').disabled = !canCombine();
+  marks.innerHTML = spacingLines(selectedMany[0], rect, space) + magneticLines;
+  updateOutlines();
+  positionWidgetMenu();
+}
+
 function hover(next) {
   if (hovered === next) return;
   hovered = next;
@@ -1023,7 +1502,8 @@ block.addEventListener('pointercancel', () => hover(null));
 editor.addEventListener('pointerdown', (event) => {
   ignoreDragClick = false;
   if (!styleChanges.contains(event.target) && !event.target.closest('[data-text-style-informer]')) closeStyleChanges();
-  if (!widgetMenu.contains(event.target) && !event.target.closest('[data-widget-menu]')) closeWidgetMenu();
+  if (!widgetMenu.contains(event.target) && !combineMenu.contains(event.target) && !stackMenu.contains(event.target) &&
+      !event.target.closest('[data-widget-menu], [data-combine], [data-stack-setting]')) closeWidgetMenu();
 });
 
 editor.addEventListener('click', (event) => {
@@ -1046,6 +1526,19 @@ editor.addEventListener('click', (event) => {
     deleteSelectedWidget();
     return;
   }
+  if (event.target.closest('[data-widget-placement]')) {
+    toggleWidgetPlacement(objects.get(selected));
+    return;
+  }
+  const stackTrigger = event.target.closest('[data-stack-setting]');
+  if (stackTrigger) {
+    openStackMenu(stackTrigger.dataset.stackSetting, event.detail === 0);
+    return;
+  }
+  if (event.target.closest('[data-combine]')) {
+    openCombineMenu(event.target.closest('[data-combine]'), true);
+    return;
+  }
   const menuTrigger = event.target.closest('[data-widget-menu]');
   if (menuTrigger) {
     toggleWidgetMenu(menuTrigger, event.detail === 0);
@@ -1061,13 +1554,30 @@ editor.addEventListener('click', (event) => {
 
   if (event.target.closest('[data-back]')) {
     const triggeredByKeyboard = event.detail === 0;
-    select(parentOf(selected));
+    select(selectedMany.length ? 'block' : parentOf(selected));
     if (triggeredByKeyboard) objects.get(selected).querySelector(':scope > .widget-target').focus();
     return;
   }
 
   const target = event.target.closest('.widget-target');
-  if (target) select(target.parentElement.dataset.object);
+  if (target) {
+    const widget = target.parentElement;
+    if (widget === block) {
+      if (event.detail === 0) select('block');
+      else if (event.detail === 1) select(null);
+      return;
+    }
+    if ((event.ctrlKey || event.metaKey) && widgets.includes(widget)) {
+      const current = selectedWidgets();
+      selectMany(current.includes(widget) ? current.filter(item => item !== widget) : [...current, widget]);
+    } else select(widget.dataset.object);
+  }
+});
+
+block.addEventListener('dblclick', event => {
+  if (event.target === block.querySelector(':scope > .widget-target') && !gesture && !ignoreDragClick) {
+    select('block');
+  }
 });
 
 const DRAG_START_DISTANCE = 4;
@@ -1172,7 +1682,18 @@ block.addEventListener('pointerdown', (event) => {
   }
   const target = event.target.closest('.widget-target');
   const widget = target?.parentElement;
+  if (event.ctrlKey || event.metaKey) return;
+  if (widget === block) {
+    gesture = { ...pointer, marquee: true, start: point };
+    return;
+  }
   if (!widgets.includes(widget)) return;
+  if (selectedMany.includes(widget)) {
+    const footprint = multipleBounds(space);
+    gesture = { ...pointer, group: selectedMany.map(element => ({ widget: element, origin: space.rect(element) })),
+      footprint, grab: { x: point.x - footprint.x, y: point.y - footprint.y } };
+    return;
+  }
 
   const origin = space.rect(widget);
   const footprint = rotationBounds(origin, widgetAngle(widget));
@@ -1186,14 +1707,37 @@ function startDrag() {
   const { resize, widget, origin } = gesture;
   gesture.before = captureScene();
   gesture.started = true;
+  if (gesture.marquee) {
+    toolbar.hidden = true;
+    marks.replaceChildren();
+    resizeHitArea.remove();
+    rotationControl.hidden = true;
+    closeWidgetMenu();
+    return;
+  }
+  if (gesture.group) {
+    for (const member of gesture.group) member.preview = createDragPreview(member.widget, member.origin);
+    editor.classList.add('is-dragging');
+    grid.hidden = false;
+    renderSelection();
+    return;
+  }
   if (resize) {
     editor.dataset.resizing = resize.direction;
     if (resize.angle) editor.style.setProperty('--resize-cursor', resizeCursor(resize.direction, resize.angle));
     renderSelection();
     return;
   }
+  gesture.preview = createDragPreview(widget, origin);
+  editor.classList.add('is-dragging');
+  grid.hidden = false;
+  renderSelection();
+}
+
+function createDragPreview(widget, origin) {
   const preview = widget.cloneNode(true);
   preview.removeAttribute('data-object');
+  for (const child of preview.querySelectorAll('[data-object]')) child.removeAttribute('data-object');
   preview.removeAttribute('data-outline');
   preview.inert = true;
   preview.classList.add('drag-preview');
@@ -1201,10 +1745,49 @@ function startDrag() {
   preview.style.top = `${origin.y}px`;
   widget.classList.add('drag-origin');
   widgetContent.append(preview);
-  gesture.preview = preview;
-  editor.classList.add('is-dragging');
-  grid.hidden = false;
-  renderSelection();
+  return preview;
+}
+
+function moveMarquee(space, point) {
+  const start = gesture.start;
+  const rect = { x: Math.min(start.x, point.x), y: Math.min(start.y, point.y),
+    width: Math.abs(point.x - start.x), height: Math.abs(point.y - start.y) };
+  gesture.candidates = widgets.filter(widget => intersectsWidget(rect, space.rect(widget), widgetAngle(widget)));
+  paintWidgetOutlines([...gesture.candidates.map(widget => ({
+    rect: space.rect(widget), angle: widgetAngle(widget), outline: 'member', shared: widgetLinks.has(widget),
+  })), { rect, angle: 0, outline: 'marquee' }]);
+}
+
+function intersectsWidget(selection, frame, angle) {
+  const center = rectCenter(frame);
+  const other = rectCenter(selection);
+  const u = turnVector(1, 0, angle);
+  const v = turnVector(0, 1, angle);
+  const projection = (axis, direction) => axis.x * direction.x + axis.y * direction.y;
+  return [{ x: 1, y: 0 }, { x: 0, y: 1 }, u, v].every(axis => {
+    const distance = Math.abs(projection(axis, { x: center.x - other.x, y: center.y - other.y }));
+    const extent = (Math.abs(axis.x) * selection.width + Math.abs(axis.y) * selection.height +
+      Math.abs(projection(axis, u)) * frame.width + Math.abs(projection(axis, v)) * frame.height) / 2;
+    return distance <= extent;
+  });
+}
+
+function moveGroup(space, point) {
+  const { group, footprint, grab } = gesture;
+  const targets = widgets.filter(widget => !group.some(member => member.widget === widget))
+    .map(widget => describeWidget(widget, space));
+  const result = snapPosition({ x: point.x - grab.x, y: point.y - grab.y }, footprint, targets, space);
+  const delta = { x: result.rect.x - footprint.x, y: result.rect.y - footprint.y };
+  const outlines = group.map(({ widget, origin, preview }) => {
+    preview.style.translate = `${delta.x}px ${delta.y}px`;
+    return { rect: { ...origin, x: origin.x + delta.x, y: origin.y + delta.y }, outline: 'member',
+      angle: widgetAngle(widget), shared: widgetLinks.has(widget) };
+  });
+  paintWidgetOutlines([...outlines, { rect: result.rect, outline: 'selected', angle: 0 }]);
+  marks.innerHTML = spacingLines(group[0].widget, result.rect, space, { showLabels: true })
+    + magnetGuide('x', result.x, result.rect) + magnetGuide('y', result.y, result.rect);
+  hideLabelsThatDoNotFit();
+  gesture.delta = delta;
 }
 
 function magnetGuide(axis, match, rect) {
@@ -1239,7 +1822,8 @@ function magnetGuide(axis, match, rect) {
 
 function describeWidget(element, space) {
   const angle = widgetAngle(element);
-  return { ...rotationBounds(space.rect(element), angle), isBlock: false, baselines: angle ? [] : space.baselines(element) };
+  const text = ['heading', 'text'].includes(element.dataset.widgetType);
+  return { ...rotationBounds(space.rect(element), angle), isBlock: false, baselines: angle || !text ? [] : space.baselines(element) };
 }
 
 function exactSpatialMatches(rect, targets, space, distance = 0) {
@@ -1256,7 +1840,7 @@ const arrowMoves = { ArrowLeft: ['x', -1], ArrowRight: ['x', 1], ArrowUp: ['y', 
 const shortcutKeys = { KeyC: 'c', KeyV: 'v', KeyZ: 'z' };
 
 document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && !widgetMenu.hidden) {
+  if (event.key === 'Escape' && (!widgetMenu.hidden || !combineMenu.hidden || !stackMenu.hidden)) {
     closeWidgetMenu(true);
     return;
   }
@@ -1282,7 +1866,26 @@ document.addEventListener('keydown', (event) => {
     }
     return;
   }
-  if (gesture || parentOf(selected) !== 'block' || !Object.hasOwn(arrowMoves, event.key)) return;
+  if (gesture || !Object.hasOwn(arrowMoves, event.key)) return;
+  if (selectedMany.length) {
+    if (event.target !== document.body && !selectedMany.some(widget => event.target === widget.querySelector(':scope > .widget-target'))) return;
+    event.preventDefault();
+    const space = blockSpace(block);
+    const [axis, direction] = arrowMoves[event.key];
+    const before = captureScene();
+    for (const widget of selectedMany) {
+      const rect = space.rect(widget);
+      rect[axis] += direction;
+      setWidgetPosition(widget.style, rect);
+    }
+    recordGroupMove(selectedMany, before);
+    const rect = multipleBounds(space);
+    const targets = widgets.filter(widget => !selectedMany.includes(widget)).map(widget => describeWidget(widget, space));
+    const exact = exactSpatialMatches(rect, targets, space);
+    renderSelection(magnetGuide('x', exact.x, rect) + magnetGuide('y', exact.y, rect));
+    return;
+  }
+  if (parentOf(selected) !== 'block') return;
   const widget = objects.get(selected);
   if (event.target !== document.body && event.target !== widget.querySelector(':scope > .widget-target')) return;
 
@@ -1532,13 +2135,15 @@ document.addEventListener('pointermove', (event) => {
     startDrag();
   }
   if (!block.hasPointerCapture(event.pointerId)) block.setPointerCapture(event.pointerId);
-  if (gesture.resize) moveResize(space, point, event);
+  if (gesture.marquee) moveMarquee(space, point);
+  else if (gesture.group) moveGroup(space, point);
+  else if (gesture.resize) moveResize(space, point, event);
   else moveDrag(space, point);
 });
 
 function finishDrag(commit = false) {
   if (!gesture) return;
-  const { id, widget, preview, result, rotation, resize, started, before, origin } = gesture;
+  const { id, widget, preview, result, rotation, resize, started, before, origin, marquee, candidates, group, delta } = gesture;
   gesture = null;
   if (block.hasPointerCapture(id)) block.releasePointerCapture(id);
   if (rotation) {
@@ -1555,6 +2160,23 @@ function finishDrag(commit = false) {
 
   hovered = null;
   ignoreDragClick = true;
+  if (marquee) {
+    if (commit) selectMany(candidates ?? []);
+    renderSelection();
+    return;
+  }
+  if (group) {
+    for (const member of group) {
+      member.preview.remove();
+      member.widget.classList.remove('drag-origin');
+      if (commit && delta) setWidgetPosition(member.widget.style, { x: member.origin.x + delta.x, y: member.origin.y + delta.y });
+    }
+    editor.classList.remove('is-dragging');
+    grid.hidden = true;
+    if (commit && delta && (Math.abs(delta.x) >= .01 || Math.abs(delta.y) >= .01)) recordGroupMove(group.map(member => member.widget), before);
+    renderSelection();
+    return;
+  }
   if (resize) {
     if (!commit) {
       restoreResize(widget, resize);
@@ -1603,6 +2225,12 @@ document.addEventListener('pointerup', (event) => {
   }
   const space = blockSpace(block);
   const point = space.point(event.clientX, event.clientY);
+  if (gesture.marquee || gesture.group) {
+    if (gesture.marquee) moveMarquee(space, point);
+    else moveGroup(space, point);
+    finishDrag(true);
+    return;
+  }
   if (gesture.resize) {
     moveResize(space, point, event);
     finishDrag(true);
@@ -1637,7 +2265,7 @@ function fitCanvas() {
   const scale = Math.min(1, width / referenceCanvasWidth);
   if (scale <= 0) return;
   editor.style.setProperty('--canvas-scale', scale);
-  if (selected && !gesture) renderSelection();
+  if ((selected || selectedMany.length) && !gesture) renderSelection();
 }
 
 const pagesSidebar = editor.querySelector('.left-sidebar');
@@ -1691,7 +2319,6 @@ function openSlide(slide) {
   const previous = activeSlide();
   if (previous) previous.block.scene = captureScene();
   collapsedLayers.clear();
-  if (!copiedWidget?.link) copiedWidget = null;
   ignoreDragClick = false;
   presentation.activeId = slide.id;
   block.dataset.slideBlock = slide.block.id;
@@ -1707,8 +2334,7 @@ function renderNavigation() {
   const arrow = (icon, available) =>
     `<span class="slide-navigation-arrow${available ? ' is-available' : ''}" aria-hidden="true">${glyph(icon)}</span>`;
   for (const widget of widgets) {
-    const navigation = widget.querySelector('.slide-navigation');
-    if (navigation) navigation.innerHTML = arrow('e9a9', current > 0) + numbers
+    for (const navigation of widget.querySelectorAll('.slide-navigation')) navigation.innerHTML = arrow('e9a9', current > 0) + numbers
       + arrow('e9ab', current < presentation.slides.length - 1);
   }
 }
@@ -1736,7 +2362,7 @@ function renderPages() {
   slideMenu.querySelector('[data-slide-action="delete"]').disabled = presentation.slides.length === 1;
   syncPagesPanel();
   renderNavigation();
-  if (selected && !gesture) renderSelection();
+  if ((selected || selectedMany.length) && !gesture) renderSelection();
 }
 
 function nameEditor() {
