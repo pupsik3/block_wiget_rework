@@ -152,7 +152,6 @@ img { display: block; }
 .pages-add { height: 24px; width: 36px; }
 .pages-add:is(:hover, :active), .pages-pin:is(:hover, :active) { border-color: #d0d0d0; }
 .pages-pin { width: 32px; height: 32px; margin-left: auto; }
-.pages-pin .icon { translate: 0 -1px; }
 .pages-add:active, .pages-pin:active { background: #3333331a; }
 .pages-list {
   display: flex;

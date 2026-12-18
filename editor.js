@@ -960,7 +960,7 @@ function toggleWidgetPlacement(widget) {
   recordWidgetPlacement(link, 'linked');
 }
 
-const layerIcons = { block: 'ea80', heading: 'eac9', text: 'eac9', button: 'eb7e', image: 'e9a3', navigation: 'e9ab',
+const layerIcons = { block: 'ea80', heading: 'eac9', text: 'eac9', button: 'eb7e', image: 'e9a3', navigation: 'ebb9',
   'horizontal-stack': 'eaee', 'vertical-stack': 'eac3', 'layout-block': 'ea80' };
 
 function renderLayers() {
@@ -1134,7 +1134,7 @@ function updateOutlines() {
     const outline = selectedMany.includes(widget) ? 'member' : id === selected ? 'selected' : id === hovered ? 'hover' : '';
     widget.dataset.outline = outline;
     if (outline) outlines.push({ rect: space.rect(widget), outline, angle: widgetAngle(widget),
-      shared: (outline === 'selected' || outline === 'member') && widgetLinks.has(widget) });
+      shared: widgetLinks.has(widget) });
   }
   if (selectedMany.length) outlines.push({ rect: multipleBounds(space), outline: 'selected', angle: 0 });
   paintWidgetOutlines(outlines);
