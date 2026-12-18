@@ -450,6 +450,8 @@ img { display: block; }
   user-select: none;
 }
 .editor[data-rotating], .editor[data-rotating] * { cursor: grabbing; }
+.editor[data-rotating] .marks,
+.editor[data-rotating] .widget-outlines [data-outline='ancestor'] { display: none; }
 .angle-badge {
   position: absolute;
   z-index: 8;

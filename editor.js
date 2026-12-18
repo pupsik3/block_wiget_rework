@@ -910,7 +910,8 @@ function applyWidgetPlacement(link, placement) {
       member.layer = index;
       member.saved = current.entries[index];
     }
-    const show = isLinked || placement.state === 'local' || (placement.state === 'original' && slide.id === link.sourceId);
+    const show = isLinked || (placement.state === 'local' && slide.id === placement.slideId)
+      || (placement.state === 'original' && slide.id === link.sourceId);
     setMemberBinding(member, isLinked ? link : null);
     if (show) removedSharedWidgets.delete(member.widget);
     else removedSharedWidgets.add(member.widget);
@@ -927,7 +928,7 @@ function applyWidgetPlacement(link, placement) {
 
 function recordWidgetPlacement(link, state) {
   const previous = link.placement;
-  const next = { state };
+  const next = state === 'local' ? { state, slideId: presentation.activeId } : { state };
   const selectedAtStart = selected;
   applyWidgetPlacement(link, next);
   addHistoryChange({ applyShared(undoing) {
@@ -2429,11 +2430,13 @@ function startSlideName(slide) {
 }
 
 function blankSlideWidgets() {
+  const verticalOffset = 280;
   return ['heading', 'text'].map(type => {
     const widget = document.createElement('div');
     widget.className = `widget ${type} scene-object empty-slide-widget`;
     widget.dataset.object = `widget-${nextWidgetId++}`;
     widget.dataset.widgetType = type;
+    widget.style.top = `${(type === 'heading' ? 40 : 111) + verticalOffset}px`;
     const content = document.createElement(type === 'heading' ? 'h1' : 'ul');
     content.dataset.placeholder = type === 'heading' ? 'Заголовок 1' : 'Введите текст';
     widget.append(content);
