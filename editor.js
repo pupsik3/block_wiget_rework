@@ -1,5 +1,5 @@
-import { blockSpace, snapGuidePosition, snapPosition, snapResizeSize } from './magnets.js?v=scale-variants-1';
-import { anchoredResize, appliedAngle, bearingDelta, pointerBearing, rectCenter, resizeFraction, rotationBounds, turnVector } from './rotation.js?v=rotation-1';
+import { blockSpace, snapPosition, snapResizeSize } from './magnets.js?v=presentation-6';
+import { anchoredResize, appliedAngle, bearingDelta, pointerBearing, rectCenter, rotationBounds, turnVector } from './rotation.js?v=presentation-6';
 
 const assets = './assets/';
 
@@ -16,18 +16,11 @@ function visualControl(label, content, className = '', attributes = '') {
   return control(label, content, className, `aria-disabled="true" tabindex="-1" ${attributes}`);
 }
 
-document.querySelector('#viewport-tools').innerHTML = [
-  visualControl('Компьютер', glyph('e730', 'tiny'), 'viewport-item', 'data-active'),
-  visualControl('Телефон', glyph('e637', 'tiny'), 'viewport-item'),
-  visualControl('Другие разрешения', glyph('eab4', 'tiny'), 'viewport-item'),
-].join('');
-
 const headerCommands = [
   ['Отменить', 'e6cf', 'undo'],
   ['Повторить', 'e6ca', 'redo'],
   ['Сброс', 'e629', 'reset'],
   ['Шаблоны', 'ebba'],
-  ['Предпросмотр', 'eab9'],
 ];
 
 document.querySelector('#header-tools').innerHTML = `
@@ -37,6 +30,7 @@ document.querySelector('#header-tools').innerHTML = `
       const command = action === 'reset' ? 'data-reset-scene' : `data-history="${action}"`;
       return control(label, glyph(code), 'head-command', `${command} disabled`);
     }).join('')}
+    ${visualControl('Предпросмотр', glyph('eab3'), 'head-command preview')}
   </div>
   <span class="header-divider" aria-hidden="true"></span>
   <div class="zoom-tools">
@@ -46,7 +40,7 @@ document.querySelector('#header-tools').innerHTML = `
   </div>
   <span class="header-divider" aria-hidden="true"></span>
   <div class="revision">
-    ${artwork('032e2912cf7cdfb2.png')}
+    ${artwork('428f4ee222a24c96.png')}
     ${visualControl('Сегодня 16:37', 'Сегодня 16:37', 'revision-time')}
   </div>
   <div class="save-close">
@@ -55,13 +49,13 @@ document.querySelector('#header-tools').innerHTML = `
   </div>`;
 
 const sidebarCommands = [
-  ['Магазин', 'eadd'], ['Виджет', 'ebdf'], ['Данные', 'ebbc'],
-  ['Слои', 'ebf9'], ['Стиль', 'ebbb'], ['Шрифт', 'eac9'], ['Настройки', 'eaa9'],
+  ['Магазин', 'eadd'],
+  ['Структура', 'ebf9'], ['Стиль', 'ebbb'], ['Шрифт', 'eac9'], ['Настройки', 'eaa9'],
 ];
 
 document.querySelector('#sidebar-tools').innerHTML = `
   <div class="sidebar-items">${sidebarCommands.map(([label, code]) => {
-    if (label !== 'Слои') return visualControl(label, glyph(code), 'sidebar-item');
+    if (label !== 'Структура') return visualControl(label, glyph(code), 'sidebar-item');
     const item = control(label, glyph(code), 'sidebar-item', 'data-layers-trigger aria-expanded="false" aria-controls="layers-panel"');
     return `<div class="layers-anchor">${item}
       <section id="layers-panel" class="layers-panel" aria-labelledby="layers-title" hidden>
@@ -70,15 +64,14 @@ document.querySelector('#sidebar-tools').innerHTML = `
   }).join('')}</div>
   ${visualControl('Три точки', glyph('e9d9'), 'sidebar-more')}`;
 
-const scene = document.querySelector('.section');
 const editor = document.querySelector('.editor');
-const canvasPage = editor.querySelector('.page');
 const objects = new Map([...document.querySelectorAll('[data-object]')]
   .map(element => [element.dataset.object, element]));
 const toolbar = document.querySelector('#selection-toolbar');
 const block = objects.get('block');
-let widgets = [...block.querySelectorAll(':scope > .widget')];
-for (const widget of widgets) widget.dataset.widgetType = widget.dataset.object;
+const widgetContent = block.querySelector('.canvas-widgets');
+let widgets = [...widgetContent.children];
+for (const widget of widgets) widget.dataset.widgetType ||= widget.dataset.object;
 
 const layersTrigger = editor.querySelector('[data-layers-trigger]');
 const layersAnchor = layersTrigger.parentElement;
@@ -96,14 +89,15 @@ for (const line of block.querySelectorAll('h1, li')) {
 }
 
 const labels = {
-  section: 'Секция', block: 'Блок', heading: 'Заголовок',
-  text: 'Текст', button: 'Кнопка', image: 'Изображение',
+  block: 'Блок', heading: 'Заголовок',
+  text: 'Текст', button: 'Кнопка', image: 'Изображение', navigation: 'Навигация',
 };
 
 const back = control('Назад', glyph('e9a9'), 'toolbar-icon', 'data-back');
 const settings = visualControl('Настройки', glyph('e75d'), 'toolbar-icon');
 const remove = control('Удалить', glyph('eb72'), 'toolbar-icon delete', 'data-delete-widget disabled');
-const more = visualControl('Три точки', glyph('eab4'), 'toolbar-icon');
+const more = control('Три точки', glyph('eab4'), 'toolbar-icon',
+  'data-widget-menu aria-controls="widget-menu" aria-expanded="false"');
 const clickAction = visualControl('По клику', glyph('eb7e'), 'toolbar-icon');
 const position = visualControl('Положение', glyph('e63e'), 'toolbar-icon');
 
@@ -153,59 +147,161 @@ function textTools({ label }) {
   ];
 }
 
+const imageTools = [back, toolbarIcon('Заменить фото', 'e671'), toolbarIcon('Редактировать', 'e660'),
+  toolbarIcon('На весь экран', 'e95f'), clickAction, settings, position, remove, more];
+
 const toolbars = {
-  section: [toolbarIcon('Фон', 'e664'), toolbarIcon('Закрепить секцию', 'e97c'),
-    toolbarIcon('На всех страницах', 'ea39'), settings, remove, more],
-  block: [back, control('Настройки', glyph('e75d'), 'toolbar-icon', 'data-block-settings aria-controls="block-settings" aria-expanded="false"'), remove, more],
+  block: [settings, visualControl('Три точки', glyph('eab4'), 'toolbar-icon')],
   heading: textTools(textPresets.heading),
   text: textTools(textPresets.text),
   button: [back, toolbarIcon('Оформление', 'ebbb'), swatch('blue'),
     toolbarIcon('Свойства текста', 'e764'), toolbarAsset('Размер', 'a6619ed43e857675.svg'),
     clickAction, settings, remove, more],
-  image: [back, toolbarIcon('Заменить фото', 'e671'), toolbarIcon('Редактировать', 'e660'),
-    toolbarIcon('На весь экран', 'e95f'), clickAction, settings, position, remove, more],
+  image: imageTools,
+  navigation: imageTools,
 };
 
+const widgetMenuTypes = {
+  image: [
+    ['Загрузить', 'e671'], ['Редактировать', 'e660'], ['Открыть на весь экран', 'e95f'],
+    ['Команда по клику', 'eb7e'],
+  ],
+  button: [['Стиль', 'ebbb'], ['Цвет', 'ec21'], ['Шрифт', 'e764'], ['Размер', 'ebbb'], ['Команда', 'eb7e']],
+};
+const widgetMenuStandard = [
+  ['Скопировать ссылку', 'e6a7'], ['Условие видимости', 'e6eb'], ['Вырезать', 'e969'],
+  ['Скопировать', 'e6fd', 'copy'], ['Вставить', 'e9a1', 'paste'], ['Дублировать', 'e669'],
+  ['Скрыть', 'e651'], ['Удалить', 'eb72', 'delete'],
+];
+const widgetMenu = document.createElement('section');
+widgetMenu.id = 'widget-menu';
+widgetMenu.className = 'widget-menu';
+widgetMenu.setAttribute('role', 'group');
+widgetMenu.setAttribute('aria-label', 'Команды виджета');
+widgetMenu.hidden = true;
+widgetMenu.innerHTML = `
+  <div class="widget-menu-rows"></div>
+  ${control('Другие команды', artwork('d17d170f028d2d68.svg') + artwork('b59d32838e398018.svg')
+    + artwork('e7fd8b15bd73a1a2.svg') + artwork('28a2ff5c514e1f01.svg'),
+    'widget-menu-expander', 'data-widget-command="expand" aria-expanded="false"')}
+  ${control('Закрыть меню виджета', artwork('bcc75d32161c2d9f.svg'), 'widget-menu-close', 'data-widget-command="close"')}`;
+editor.append(widgetMenu);
+const widgetMenuRows = widgetMenu.querySelector('.widget-menu-rows');
+const widgetMenuExpander = widgetMenu.querySelector('.widget-menu-expander');
+
+function closeWidgetMenu(restoreFocus = false) {
+  if (widgetMenu.hidden) return;
+  widgetMenu.hidden = true;
+  const trigger = toolbar.querySelector('[data-widget-menu]');
+  trigger?.setAttribute('aria-expanded', 'false');
+  if (restoreFocus) trigger?.focus();
+}
+
+function positionWidgetMenu() {
+  if (widgetMenu.hidden) return;
+  const trigger = toolbar.querySelector('[data-widget-menu]');
+  const anchor = trigger.getBoundingClientRect();
+  const surface = editor.getBoundingClientRect();
+  const gap = 4;
+  const viewportTop = Math.max(0, surface.top);
+  const viewportBottom = Math.min(window.innerHeight, surface.bottom);
+  const barBounds = toolbar.getBoundingClientRect();
+  const belowEdge = Math.max(viewportTop, barBounds.bottom + gap);
+  const aboveEdge = Math.min(viewportBottom, barBounds.top - gap);
+  const below = viewportBottom - belowEdge;
+  const above = aboveEdge - viewportTop;
+  widgetMenuRows.style.maxHeight = '';
+  const flip = widgetMenu.offsetHeight > below && above > below;
+  const footer = widgetMenu.offsetHeight - widgetMenuRows.offsetHeight;
+  widgetMenuRows.style.maxHeight = `${Math.max(0, (flip ? above : below) - footer)}px`;
+  const x = anchor.left + anchor.width / 2 - surface.left - 32;
+  widgetMenu.style.left = `${Math.max(8, Math.min(x, editor.clientWidth - widgetMenu.offsetWidth - 22))}px`;
+  widgetMenu.style.top = `${(flip ? aboveEdge - widgetMenu.offsetHeight : belowEdge) - surface.top}px`;
+}
+
+function renderWidgetMenu() {
+  const widget = objects.get(selected);
+  const type = widget.dataset.widgetType;
+  const shared = widgetLinks.has(widget);
+  const expanded = widgetMenuExpander.getAttribute('aria-expanded') === 'true';
+  const rows = [
+    ...(widgetMenuTypes[type] ?? []),
+    ['Настроить', type === 'button' ? 'e75d' : 'e61b'],
+    [shared ? 'Разместить на текущей странице' : 'Разместить на всех страницах', shared ? 'e732' : 'ea39', 'placement'],
+    ['Переместить', 'e61a', null, true], ['Выровнять', 'e63e', null, true], ['Слои', 'ebf9', null, true],
+    ...(expanded ? widgetMenuStandard : []),
+  ];
+  widgetMenu.toggleAttribute('data-shared', shared);
+  widgetMenuRows.innerHTML = rows.map(([label, icon, command, submenu]) => {
+    const enabled = command && (command !== 'paste' || pasteAnchor()) && (command !== 'delete' || canDeleteWidget(widget));
+    return control(label, `${glyph(icon)}<span>${label}</span>${submenu ? glyph('e9ab', 'small') : ''}`,
+      'widget-menu-item', `${command ? `data-widget-command="${command}"` : ''} ${enabled ? '' : 'disabled'}`);
+  }).join('');
+  positionWidgetMenu();
+}
+
+function toggleWidgetMenu(trigger, keyboard) {
+  if (!widgetMenu.hidden) {
+    closeWidgetMenu(keyboard);
+    return;
+  }
+  closeStyleChanges();
+  trigger.setAttribute('aria-expanded', 'true');
+  widgetMenuExpander.setAttribute('aria-expanded', 'false');
+  widgetMenu.hidden = false;
+  widgetMenuRows.scrollTop = 0;
+  renderWidgetMenu();
+  if (keyboard) widgetMenuRows.querySelector('[data-widget-command="placement"]').focus();
+}
+
+widgetMenu.addEventListener('click', event => {
+  const action = event.target.closest('[data-widget-command]')?.dataset.widgetCommand;
+  if (!action) return;
+  if (action === 'expand') {
+    const expanded = widgetMenuExpander.getAttribute('aria-expanded') === 'true';
+    widgetMenuExpander.setAttribute('aria-expanded', String(!expanded));
+    renderWidgetMenu();
+  } else if (action === 'placement') {
+    toggleWidgetPlacement(objects.get(selected));
+    renderWidgetMenu();
+    if (event.detail === 0) widgetMenuRows.querySelector('[data-widget-command="placement"]').focus();
+  } else {
+    closeWidgetMenu(action === 'close');
+    if (action === 'copy') copySelectedWidget();
+    else if (action === 'paste') pasteWidget();
+    else if (action === 'delete') deleteSelectedWidget();
+  }
+});
+
 function parentOf(id) {
-  if (id === 'block') return 'section';
   return objects.get(id)?.dataset.widgetType ? 'block' : null;
 }
 
-function spacingLine(edge, x, y, length, showLabel, percentOf = 0) {
+function spacingLine(edge, x, y, length, showLabel) {
   const gap = Math.max(0, length);
-  const roundedLength = Math.round(percentOf ? gap / percentOf * 100 : gap);
-  const unit = percentOf ? '%' : 'px';
+  const roundedLength = Math.round(gap);
   return `<span class="spacing ${edge}" style="left:${x}px;top:${y}px;--length:${gap}px">`
-    + (showLabel && roundedLength > 0 ? `<span class="spacing-value">${roundedLength} ${unit}</span>` : '')
+    + (showLabel && roundedLength > 0 ? `<span class="spacing-value">${roundedLength} px</span>` : '')
     + '</span>';
 }
 
-const blockIndicators = ['top', 'left', 'right', 'bottom']
-  .map(side => `<span class="handle ${side}"></span>`).join('');
-
-function alignmentOffsets(widget, rect, bounds) {
-  const fromRight = widget.dataset.horizontalAnchor === 'right';
-  return { fromRight, x: fromRight ? bounds.width - rect.x - rect.width : rect.x, y: rect.y };
-}
-
-function spacingLines(widget, rect, bounds, { showLabels = false, percentages = false } = {}) {
-  const middleX = rect.x + rect.width / 2;
+function spacingLines(widget, rect, bounds, { showLabels = false } = {}) {
+  const middleX = Math.max(0, Math.min(rect.x + rect.width / 2, bounds.width));
   const middleY = Math.max(0, Math.min(rect.y + rect.height / 2, bounds.height));
-  const offset = alignmentOffsets(widget, rect, bounds);
-  const fromRight = offset.fromRight;
-  const horizontalExtent = percentages ? bounds.width : 0;
-  const verticalExtent = percentages ? bounds.height : 0;
-  const horizontal = fromRight
-    ? spacingLine('from-right', bounds.width, middleY, offset.x, showLabels, horizontalExtent)
-    : spacingLine('from-left', 0, middleY, offset.x, showLabels, horizontalExtent);
-  return horizontal + spacingLine('from-top', Math.max(0, Math.min(middleX, bounds.width)), 0, offset.y, showLabels, verticalExtent);
+  const horizontal = widget.dataset.horizontalAnchor === 'right'
+    ? spacingLine('from-right', bounds.width, middleY, bounds.width - rect.x - rect.width, showLabels)
+    : spacingLine('from-left', 0, middleY, rect.x, showLabels);
+  const vertical = widget.dataset.verticalAnchor === 'bottom'
+    ? spacingLine('from-bottom', middleX, bounds.height, bounds.height - rect.y - rect.height, showLabels)
+    : spacingLine('from-top', middleX, 0, rect.y, showLabels);
+  return horizontal + vertical;
 }
 
 const grid = document.createElement('div');
 grid.className = 'drag-grid';
 grid.setAttribute('aria-hidden', 'true');
 grid.hidden = true;
-block.append(grid);
+widgetContent.append(grid);
 
 const marks = document.createElement('div');
 marks.className = 'marks';
@@ -226,9 +322,6 @@ const resizeHitArea = document.createElement('div');
 resizeHitArea.className = 'resize-hit-area';
 resizeHitArea.setAttribute('aria-hidden', 'true');
 resizeHitArea.innerHTML = Object.keys(resizeDirections).map(side => `<span data-resize-handle="${side}"></span>`).join('');
-const resizeSurface = document.createElement('div');
-resizeSurface.className = 'resize-surface';
-resizeSurface.append(resizeHitArea);
 
 const rotationControl = document.createElement('button');
 rotationControl.type = 'button';
@@ -255,44 +348,12 @@ function setWidgetAngle(widget, angle) {
   widget.style.rotate = angle ? `${angle}deg` : '';
 }
 
-const guideLayer = document.createElement('div');
-guideLayer.className = 'guide-layer';
-guideLayer.innerHTML = `
-  <button type="button" class="guide-handle" data-guide-handle="x" aria-label="Вытянуть вертикальную направляющую" hidden>
-    <span>${artwork('c6fbd100df2b16ae.svg')}</span>
-  </button>
-  <button type="button" class="guide-handle" data-guide-handle="y" aria-label="Вытянуть горизонтальную направляющую" hidden>
-    <span>${artwork('c6fbd100df2b16ae.svg')}</span>
-  </button>`;
-const guideHandles = guideLayer.querySelectorAll('.guide-handle');
-let guides = [];
-block.append(guideLayer);
-
-function createGuide(axis) {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = 'guide-line';
-  button.dataset.guide = axis;
-  button.setAttribute('aria-label', axis === 'x' ? 'Вертикальная направляющая' : 'Горизонтальная направляющая');
-  return { axis, button, position: null };
-}
-
-function guideExtent(axis, bounds) {
-  return axis === 'x' ? bounds.width : bounds.height;
-}
-
-function paintGuide(guide, position, { unit = 'px', snapped = false } = {}) {
-  guide.button.hidden = position === null;
-  guide.button.style.setProperty('--guide-position', `${position ?? 0}${unit}`);
-  guide.button.toggleAttribute('data-snapped', snapped);
-}
-
 function hideLabelsThatDoNotFit() {
   const labelClearance = 4;
   const overflowingLabels = [...marks.querySelectorAll('.spacing-value')].filter((label) => {
     const line = label.parentElement;
     const length = parseFloat(line.style.getPropertyValue('--length'));
-    const size = line.classList.contains('from-top') ? label.offsetHeight : label.offsetWidth;
+    const size = line.matches('.from-top, .from-bottom') ? label.offsetHeight : label.offsetWidth;
     return length < size + labelClearance;
   });
   for (const label of overflowingLabels) label.hidden = true;
@@ -302,130 +363,13 @@ let selected = null;
 let hovered = null;
 let gesture = null;
 let ignoreDragClick = false;
-let alignmentUnit = 'px';
-const unitsPositions = new Map();
 let nextWidgetId = 1;
 let copiedWidget;
-const sceneHistory = { undo: [], redo: [] };
 const collapsedLayers = new Set();
-
-function usesPercentageAlignment() {
-  return alignmentUnit === '%';
-}
-
-function guidePositionInPixels(guide, bounds) {
-  return usesPercentageAlignment() ? guide.position * guideExtent(guide.axis, bounds) / 100 : guide.position;
-}
-
-function paintSavedGuide(guide) {
-  paintGuide(guide, guide.position, { unit: usesPercentageAlignment() ? '%' : 'px' });
-}
-
-const settingsPanel = document.createElement('section');
-settingsPanel.id = 'block-settings';
-settingsPanel.className = 'block-settings';
-settingsPanel.setAttribute('role', 'dialog');
-settingsPanel.setAttribute('aria-labelledby', 'block-settings-title');
-settingsPanel.hidden = true;
-const panelNumber = (value, lineAsset, adornment) => `<span class="panel-number">${adornment}${value}${artwork(lineAsset)}</span>`;
-const panelUnit = '<span class="panel-fixed-unit">px</span>';
-settingsPanel.innerHTML = `
-  <header class="block-settings-header">
-    <h2 id="block-settings-title">Блок</h2>
-    <div class="block-settings-actions">
-      ${visualControl('Сбросить настройки', glyph('e629'), 'panel-reset')}
-      ${control('Готово', glyph('e75e', 'small'), 'panel-done', 'data-settings-close')}
-      ${control('Закрыть', glyph('e66c'), 'panel-close', 'data-settings-close')}
-    </div>
-  </header>
-  <div class="block-settings-body">
-    <div class="block-settings-group">
-      <div class="block-settings-row"><span class="panel-grid-label">Сетка</span>
-        ${visualControl('Сетка включена', artwork('78cd7d8ec8d596f9.svg') + artwork('040a3ab8c29db0f8.svg'), 'panel-grid-switch')}
-      </div>
-      <div class="block-settings-row"><span>Размер</span>
-        ${panelNumber('4' + panelUnit, 'c5459e0108015f5f.svg', '')}
-        <div class="panel-stepper">
-          ${visualControl('Уменьшить размер сетки', glyph('eae5'), 'panel-step')}
-          ${visualControl('Увеличить размер сетки', glyph('eae9'), 'panel-step')}
-        </div>
-      </div>
-    </div>
-    <div class="block-settings-group block-settings-row">
-      <span id="alignment-units-label">Отступы в блоке</span>
-      <div class="panel-units" role="radiogroup" aria-labelledby="alignment-units-label">
-        <label><input type="radio" name="alignment-unit" value="px" checked>px</label>
-        <label><input type="radio" name="alignment-unit" value="%">%</label>
-      </div>
-    </div>
-    <div class="block-settings-group panel-offsets">
-      <strong>Отступы</strong>
-      <div class="block-settings-row"><span>Внешние</span>
-        ${panelNumber('0', '1621bf1a01a5a77c.svg', '<i class="panel-offset-symbol" aria-hidden="true"></i>')}
-        ${panelNumber('0', '1621bf1a01a5a77c.svg', '<i class="panel-offset-symbol vertical" aria-hidden="true"></i>')}
-        ${visualControl('Настройки отступов', glyph('ebce'), 'panel-offsets-button')}
-      </div>
-    </div>
-    <div class="block-settings-group block-settings-row"><span class="panel-height-label">Высота</span>
-      ${panelNumber('<span data-block-height>650</span>' + panelUnit, '8863f43aef74075e.svg', '')}
-    </div>
-    <div class="block-settings-chips">
-      ${['Скругление', 'Границы', 'Фон', 'Тень', 'Действие', 'Обрезать'].map(label => visualControl(label, label, 'panel-chip')).join('')}
-    </div>
-  </div>`;
-block.append(settingsPanel);
-
-function syncBlockSettingsTrigger() {
-  toolbar.querySelector('[data-block-settings]')?.setAttribute('aria-expanded', String(!settingsPanel.hidden));
-}
-
-function setBlockSettingsOpen(open) {
-  settingsPanel.hidden = !open;
-  if (open) {
-    settingsPanel.querySelector('[data-block-height]').textContent = block.clientHeight;
-    settingsPanel.querySelector(`[name="alignment-unit"][value="${alignmentUnit}"]`).checked = true;
-  }
-  syncBlockSettingsTrigger();
-}
-
-function recordUnitPosition(widget, rect, bounds) {
-  const offset = alignmentOffsets(widget, rect, bounds);
-  offset.overflowsX = rect.x < -.01 || rect.x + rect.width > bounds.width + .01;
-  offset.overflowsY = rect.y < -.01 || rect.y + rect.height > bounds.height + .01;
-  convertUnitOffset(offset, bounds, 'px', alignmentUnit);
-  return offset;
-}
-
-function convertUnitOffset(offset, bounds, from, to) {
-  if (from === to) return;
-  offset.x = to === '%' ? offset.x / bounds.width * 100 : offset.x * bounds.width / 100;
-  offset.y = to === '%' ? offset.y / bounds.height * 100 : offset.y * bounds.height / 100;
-}
-
-function applyUnitPosition(widget) {
-  const { x, y, fromRight, overflowsX, overflowsY } = unitsPositions.get(widget);
-  const { width, height } = getComputedStyle(widget);
-  const left = fromRight ? `calc(100% - ${width} - ${x}${alignmentUnit})` : `${x}${alignmentUnit}`;
-  const top = `${y}${alignmentUnit}`;
-  widget.style.left = overflowsX ? left : `clamp(0px, ${left}, calc(100% - ${width}))`;
-  widget.style.top = overflowsY ? top : `clamp(0px, ${top}, calc(100% - ${height}))`;
-}
-
-function saveUnitPosition(widget, rect, space, axis) {
-  const offset = recordUnitPosition(widget, rect, space);
-  const previous = unitsPositions.get(widget);
-  if (axis === 'x') {
-    offset.y = previous.y;
-    offset.overflowsY = previous.overflowsY;
-  }
-  if (axis === 'y') {
-    offset.x = previous.x;
-    offset.fromRight = previous.fromRight;
-    offset.overflowsX = previous.overflowsX;
-  }
-  unitsPositions.set(widget, offset);
-  applyUnitPosition(widget);
-}
+const widgetLinks = new WeakMap();
+const removedSharedWidgets = new WeakSet();
+const geometryStyle = document.createElement('span').style;
+let nextLinkId = 1;
 
 function syncWidgetLayers() {
   block.style.setProperty('--widget-count', widgets.length);
@@ -433,27 +377,24 @@ function syncWidgetLayers() {
   for (let index = widgets.length - 1; index >= 0; index--) {
     const widget = widgets[index];
     widget.style.setProperty('--widget-depth', widgets.length - index);
-    if (widget.nextElementSibling !== next) block.insertBefore(widget, next);
+    if (widget.nextElementSibling !== next) widgetContent.insertBefore(widget, next);
     next = widget;
   }
 }
 
-function captureScene() {
-  const entries = widgets.map(widget => ({
-    widget,
-    style: widget.style.cssText,
-    resized: widget.hasAttribute('data-resized'),
-    angle: widgetAngle(widget),
-  }));
-  const unitPositions = [...unitsPositions].map(([widget, offset]) => [widget, { ...offset }]);
-  const savedGuides = guides.map(guide => ({ guide, position: guide.position }));
-  const key = JSON.stringify([
-    entries.map(({ widget, ...state }) => [widget.dataset.object, state]),
-    savedGuides.map(({ guide, position }) => [guide.axis, position]),
-    alignmentUnit,
-    unitPositions.map(([, offset]) => offset),
-  ]);
-  return { entries, unitPositions, savedGuides, alignmentUnit, selected, key };
+function sceneSnapshot(entries, selection) {
+  const key = JSON.stringify(entries.map(({ widget, ...state }) => [widget.dataset.object, state]));
+  return { entries, selected: selection, key };
+}
+
+function captureWidget(widget) {
+  geometryStyle.cssText = widget.style.cssText;
+  geometryStyle.removeProperty('--widget-depth');
+  return { widget, style: geometryStyle.cssText, resized: widget.hasAttribute('data-resized'), angle: widgetAngle(widget) };
+}
+
+function captureScene(elements = widgets, selection = selected) {
+  return sceneSnapshot(elements.map(captureWidget), selection);
 }
 
 function restoreScene(saved, preferred = saved.selected) {
@@ -471,23 +412,12 @@ function restoreScene(saved, preferred = saved.selected) {
     widget.style.cssText = style;
     setWidgetAngle(widget, angle);
     widget.toggleAttribute('data-resized', resized);
+    const link = widgetLinks.get(widget);
+    if (link) applyLinkedGeometry(widget, link.geometry);
   }
   syncWidgetLayers();
+  renderNavigation();
 
-  alignmentUnit = saved.alignmentUnit;
-  unitsPositions.clear();
-  for (const [widget, offset] of saved.unitPositions) {
-    unitsPositions.set(widget, { ...offset });
-    applyUnitPosition(widget);
-  }
-  settingsPanel.querySelector(`[name="alignment-unit"][value="${alignmentUnit}"]`).checked = true;
-
-  guides = saved.savedGuides.map(({ guide, position }) => {
-    guide.position = position;
-    paintSavedGuide(guide);
-    return guide;
-  });
-  guideLayer.replaceChildren(...guideHandles, ...guides.map(guide => guide.button));
   hovered = null;
   const next = preferred === null || objects.has(preferred) ? preferred : objects.has(saved.selected) ? saved.selected : null;
   select(next);
@@ -496,29 +426,79 @@ function restoreScene(saved, preferred = saved.selected) {
 }
 
 function syncHistoryButtons(currentKey) {
-  undoButton.disabled = !sceneHistory.undo.length;
-  redoButton.disabled = !sceneHistory.redo.length;
-  resetButton.disabled = undoButton.disabled || (currentKey ?? captureScene().key) === initialScene.key;
+  const { history, initial } = activeSlide().block;
+  undoButton.disabled = !history.undo.length;
+  redoButton.disabled = !history.redo.length;
+  resetButton.disabled = undoButton.disabled || (currentKey ?? captureScene().key) === initial.key;
 }
 
 function recordChange(before) {
   const after = captureScene();
   if (before.key === after.key) return;
-  sceneHistory.undo.push({ before, after });
-  sceneHistory.redo.length = 0;
-  syncHistoryButtons(after.key);
+  addHistoryChange({ before, after }, after.key);
+}
+
+function addHistoryChange(change, currentKey) {
+  const { history } = activeSlide().block;
+  history.undo.push(change);
+  history.redo.length = 0;
+  syncHistoryButtons(currentKey);
+}
+
+function insertSceneEntry(entries, entry, order, index) {
+  const following = order.slice(index + 1).find(({ widget }) => entries.some(other => other.widget === widget));
+  if (following) {
+    entries.splice(entries.findIndex(({ widget }) => widget === following.widget), 0, entry);
+    return;
+  }
+  const preceding = order.slice(0, index).reverse().find(({ widget }) => entries.some(other => other.widget === widget));
+  entries.splice(preceding ? entries.findIndex(({ widget }) => widget === preceding.widget) + 1 : 0, 0, entry);
+}
+
+function restoreLocalChange(saved, previous) {
+  const desired = new Map(saved.entries.map(entry => [entry.widget, entry]));
+  const prior = new Map(previous.entries.map(entry => [entry.widget, entry]));
+  const entries = captureScene().entries.flatMap(current => {
+    if (widgetLinks.has(current.widget)) return [current];
+    const from = prior.get(current.widget);
+    const to = desired.get(current.widget);
+    if (from && !to) return [];
+    if (from && (from.style !== to.style || from.angle !== to.angle || from.resized !== to.resized)) {
+      geometryStyle.cssText = current.style;
+      const beforeStyle = document.createElement('span').style;
+      const afterStyle = document.createElement('span').style;
+      beforeStyle.cssText = from.style;
+      afterStyle.cssText = to.style;
+      for (const property of new Set([...beforeStyle, ...afterStyle])) {
+        const value = afterStyle.getPropertyValue(property);
+        if (value !== beforeStyle.getPropertyValue(property)) geometryStyle.setProperty(property, value);
+      }
+      return [{ widget: current.widget, style: geometryStyle.cssText,
+        angle: from.angle === to.angle ? current.angle : to.angle,
+        resized: from.resized === to.resized ? current.resized : to.resized }];
+    }
+    return [current];
+  });
+  saved.entries.forEach((entry, index) => {
+    if (!prior.has(entry.widget) && !removedSharedWidgets.has(entry.widget)
+        && !entries.some(other => other.widget === entry.widget)) {
+      insertSceneEntry(entries, entry, saved.entries, index);
+    }
+  });
+  const restoringWidget = saved.entries.length > previous.entries.length;
+  restoreScene(sceneSnapshot(entries, saved.selected), restoringWidget ? saved.selected : selected);
 }
 
 function runHistory(action) {
-  if (!sceneHistory[action].length) return;
+  const { history } = activeSlide().block;
+  if (!history[action].length) return;
   finishDrag();
   const undoing = action === 'undo';
-  const change = sceneHistory[action].pop();
-  sceneHistory[undoing ? 'redo' : 'undo'].push(change);
-  const saved = undoing ? change.before : change.after;
-  const previous = undoing ? change.after : change.before;
-  const restoringWidget = saved.entries.length > previous.entries.length;
-  restoreScene(saved, restoringWidget ? saved.selected : selected);
+  const change = history[action].pop();
+  history[undoing ? 'redo' : 'undo'].push(change);
+  closeWidgetMenu();
+  if (change.applyShared) change.applyShared(undoing);
+  else restoreLocalChange(undoing ? change.before : change.after, undoing ? change.after : change.before);
   if (parentOf(selected) === 'block') {
     renderSelection(exactWidgetGuides(objects.get(selected), blockSpace(block)));
   }
@@ -528,32 +508,184 @@ function runHistory(action) {
 function resetScene() {
   if (resetButton.disabled) return;
   finishDrag();
-  sceneHistory.undo.length = 0;
-  sceneHistory.redo.length = 0;
+  closeWidgetMenu();
+  const { history, initial } = activeSlide().block;
+  history.undo.length = 0;
+  history.redo.length = 0;
   collapsedLayers.clear();
   copiedWidget = null;
-  restoreScene(initialScene);
+  const current = captureScene().entries;
+  const entries = initial.entries.slice();
+  current.forEach((entry, index) => {
+    if (widgetLinks.has(entry.widget) && !entries.some(other => other.widget === entry.widget)) {
+      insertSceneEntry(entries, entry, current, index);
+    }
+  });
+  restoreScene(sceneSnapshot(entries, initial.selected));
   syncHistoryButtons();
 }
 
-settingsPanel.addEventListener('change', (event) => {
-  if (event.target.name !== 'alignment-unit' || event.target.value === alignmentUnit) return;
-  const before = captureScene();
-  const space = blockSpace(block);
-  const nextUnit = event.target.value;
-  const scale = extent => nextUnit === '%' ? 100 / extent : extent / 100;
-  for (const offset of unitsPositions.values()) {
-    convertUnitOffset(offset, space, alignmentUnit, nextUnit);
-  }
-  for (const guide of guides) guide.position *= scale(guideExtent(guide.axis, space));
-  alignmentUnit = nextUnit;
-  for (const widget of widgets) applyUnitPosition(widget);
-  for (const guide of guides) paintSavedGuide(guide);
-  renderSelection();
-  recordChange(before);
-});
+function linkedGeometry(widget) {
+  const { x, y } = blockSpace(block).rect(widget);
+  const style = Object.fromEntries([...widget.style].filter(name => name.startsWith('--resize-'))
+    .map(name => [name, widget.style.getPropertyValue(name)]));
+  return { position: { x, y }, size: { resized: widget.hasAttribute('data-resized'), style }, angle: widgetAngle(widget) };
+}
 
-const layerIcons = { section: 'ebdf', block: 'ea80', heading: 'eac9', text: 'eac9', button: 'eb7e', image: 'e9a3' };
+function setWidgetPosition(style, { x, y }) {
+  style.left = `${x}px`;
+  style.top = `${y}px`;
+}
+
+function writeLinkedGeometry(style, geometry) {
+  setWidgetPosition(style, geometry.position);
+  for (const name of [...style]) {
+    if (name.startsWith('--resize-')) style.removeProperty(name);
+  }
+  for (const [name, value] of Object.entries(geometry.size.style)) style.setProperty(name, value);
+}
+
+function applyLinkedGeometry(widget, geometry) {
+  writeLinkedGeometry(widget.style, geometry);
+  widget.toggleAttribute('data-resized', geometry.size.resized);
+  setWidgetAngle(widget, geometry.angle);
+}
+
+function entryWithLinkedGeometry(entry, geometry) {
+  geometryStyle.cssText = entry.style;
+  writeLinkedGeometry(geometryStyle, geometry);
+  geometryStyle.rotate = geometry.angle ? `${geometry.angle}deg` : '';
+  return { widget: entry.widget, style: geometryStyle.cssText, resized: geometry.size.resized, angle: geometry.angle };
+}
+
+function updateLinkGeometry(link) {
+  link.geometry = Object.assign({}, link.initialGeometry,
+    ...link.geometryChanges.filter(change => change.applied).map(change => change.patch));
+  if (link.placement.state !== 'linked') return;
+  const member = link.members.get(presentation.activeId);
+  if (member) applyLinkedGeometry(member.widget, link.geometry);
+}
+
+function recordWidgetChange(widget, before) {
+  const link = widgetLinks.get(widget);
+  if (!link) {
+    recordChange(before);
+    return;
+  }
+  const geometry = linkedGeometry(widget);
+  const patch = Object.fromEntries(Object.entries(geometry)
+    .filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(link.geometry[key])));
+  if (!Object.keys(patch).length) return;
+
+  const change = { patch, applied: true };
+  link.geometryChanges.push(change);
+  updateLinkGeometry(link);
+  addHistoryChange({ applyShared(undoing) {
+    change.applied = !undoing;
+    updateLinkGeometry(link);
+    renderSelection();
+  } });
+}
+
+function newLinkedMember(link, widget = cloneWidget(link.template, link.geometry.angle)) {
+  applyLinkedGeometry(widget, link.geometry);
+  return { widget, layer: 0, saved: captureWidget(widget) };
+}
+
+function setMemberBinding(member, link) {
+  const { widget } = member;
+  if (link) {
+    removedSharedWidgets.delete(widget);
+    widgetLinks.set(widget, link);
+    widget.dataset.sharedWidget = link.id;
+  } else {
+    widgetLinks.delete(widget);
+    delete widget.dataset.sharedWidget;
+  }
+}
+
+function changePlacementInScene(scene, member, show, geometry) {
+  const entries = scene.entries.slice();
+  const index = entries.findIndex(entry => entry.widget === member.widget);
+  if (show) {
+    const saved = index >= 0 ? entries[index] : member.saved;
+    entries.splice(index >= 0 ? index : member.layer, index >= 0 ? 1 : 0, entryWithLinkedGeometry(saved, geometry));
+  } else if (index >= 0) {
+    entries.splice(index, 1);
+  }
+  const selection = !show && scene.selected === member.widget.dataset.object ? 'block' : scene.selected;
+  return sceneSnapshot(entries, selection);
+}
+
+function applyWidgetPlacement(link, placement) {
+  link.placement = placement;
+  const isLinked = placement.state === 'linked';
+  let visibleScene;
+  for (const slide of presentation.slides) {
+    let member = link.members.get(slide.id);
+    if (!member && isLinked) {
+      member = newLinkedMember(link);
+      link.members.set(slide.id, member);
+    }
+    if (!member) continue;
+
+    const current = slide.id === presentation.activeId ? captureScene() : slide.block.scene;
+    const index = current.entries.findIndex(entry => entry.widget === member.widget);
+    if (index >= 0) {
+      member.layer = index;
+      member.saved = current.entries[index];
+    }
+    const show = isLinked || placement.state === 'local' || (placement.state === 'original' && slide.id === link.sourceId);
+    setMemberBinding(member, isLinked ? link : null);
+    if (show) removedSharedWidgets.delete(member.widget);
+    else removedSharedWidgets.add(member.widget);
+    slide.block.scene = changePlacementInScene(current, member, show, link.geometry);
+    if (slide.id !== link.sourceId || link.sourceInitiallyPresent) {
+      slide.block.initial = changePlacementInScene(slide.block.initial, member, show, link.geometry);
+    }
+    if (slide.id === presentation.activeId) visibleScene = slide.block.scene;
+  }
+  if (visibleScene) {
+    restoreScene(visibleScene);
+  }
+}
+
+function recordWidgetPlacement(link, state) {
+  const previous = link.placement;
+  const next = { state };
+  const selectedAtStart = selected;
+  applyWidgetPlacement(link, next);
+  addHistoryChange({ applyShared(undoing) {
+    if (link.placement !== (undoing ? next : previous)) return;
+    if ([...link.members.values()].some(({ widget }) => widgetLinks.has(widget) && widgetLinks.get(widget) !== link)) return;
+    applyWidgetPlacement(link, undoing ? previous : next);
+    if (undoing && state === 'deleted' && objects.has(selectedAtStart)) select(selectedAtStart);
+  } });
+}
+
+function toggleWidgetPlacement(widget) {
+  const existing = widgetLinks.get(widget);
+  if (existing) {
+    recordWidgetPlacement(existing, 'local');
+    return;
+  }
+  const geometry = linkedGeometry(widget);
+  const link = {
+    id: `placement-${nextLinkId++}`,
+    sourceId: presentation.activeId,
+    sourceInitiallyPresent: activeSlide().block.initial.entries.some(entry => entry.widget === widget),
+    template: widget.cloneNode(true),
+    initialGeometry: geometry,
+    geometry,
+    geometryChanges: [],
+    placement: { state: 'original' },
+    members: new Map([[presentation.activeId, { widget, layer: widgets.indexOf(widget), saved: captureWidget(widget) }]]),
+  };
+  presentation.links.add(link);
+  recordWidgetPlacement(link, 'linked');
+}
+
+const layerIcons = { block: 'ea80', heading: 'eac9', text: 'eac9', button: 'eb7e', image: 'e9a3', navigation: 'e9ab' };
 
 function renderLayers() {
   if (layersPanel.hidden) return;
@@ -562,7 +694,7 @@ function renderLayers() {
     const element = objects.get(id);
     const type = element.dataset.widgetType ?? id;
     const text = type === 'heading' ? element.querySelector('h1') : type === 'text' ? element.querySelector('li') : null;
-    const label = text?.textContent.trim() || labels[type];
+    const label = text?.textContent.trim() || element.dataset.label || labels[type];
     const item = document.createElement('li');
     const expanded = !collapsedLayers.has(id);
     item.innerHTML = `<div class="layer-row" data-layer-id="${id}">
@@ -583,7 +715,7 @@ function renderLayers() {
     }
     return item;
   }
-  layersTree.replaceChildren(row('section', [row('block', widgets.map(widget => row(widget.dataset.object)))]));
+  layersTree.replaceChildren(row('block', widgets.map(widget => row(widget.dataset.object))));
   const focus = layerToggle ? `[data-layer-toggle="${layerToggle}"]` : layerSelect ? `[data-layer-select="${layerSelect}"]` : null;
   if (focus) layersTree.querySelector(focus)?.focus({ preventScroll: true });
 }
@@ -624,45 +756,62 @@ function copySelectedWidget() {
   if (!source?.dataset.widgetType) return false;
   const template = source.cloneNode(true);
   template.removeAttribute('data-outline');
+  delete template.dataset.sharedWidget;
   template.querySelector(':scope > .widget-target').setAttribute('aria-pressed', 'false');
-  copiedWidget = { source, template, offset: { ...unitsPositions.get(source) }, unit: alignmentUnit, angle: widgetAngle(source) };
+  copiedWidget = { source, template, angle: widgetAngle(source), link: widgetLinks.get(source) };
+  if (!widgetMenu.hidden) renderWidgetMenu();
   return true;
 }
 
+function cloneWidget(source, angle) {
+  const widget = source.cloneNode(true);
+  widget.dataset.object = `widget-${nextWidgetId++}`;
+  widget.removeAttribute('data-outline');
+  delete widget.dataset.sharedWidget;
+  widget.querySelector(':scope > .widget-target').setAttribute('aria-pressed', 'false');
+  setWidgetAngle(widget, angle);
+  return widget;
+}
+
+function pasteAnchor() {
+  if (!copiedWidget) return null;
+  if (widgets.includes(copiedWidget.source)) return copiedWidget.source;
+  const member = copiedWidget.link?.members.get(presentation.activeId)?.widget;
+  return widgetLinks.get(member) === copiedWidget.link && widgets.includes(member) ? member : null;
+}
+
 function pasteWidget() {
-  if (!copiedWidget || !widgets.includes(copiedWidget.source)) return false;
+  const anchor = pasteAnchor();
+  if (!anchor) return false;
   const before = captureScene();
-  const widget = copiedWidget.template.cloneNode(true);
-  const id = `widget-${nextWidgetId++}`;
-  widget.dataset.object = id;
+  const widget = cloneWidget(copiedWidget.template, copiedWidget.angle);
+  const id = widget.dataset.object;
   widget.setAttribute('data-widget-copy', '');
-  const layer = copiedWidget.angle ? widgets.indexOf(copiedWidget.source) : 0;
+  const layer = widgets.indexOf(anchor);
   widgets.splice(layer, 0, widget);
   objects.set(id, widget);
   syncWidgetLayers();
-  setWidgetAngle(widget, copiedWidget.angle);
-  const space = blockSpace(block);
-  const offset = { ...copiedWidget.offset };
-  convertUnitOffset(offset, space, copiedWidget.unit, alignmentUnit);
-  unitsPositions.set(widget, offset);
-  applyUnitPosition(widget);
   select(id);
   recordChange(before);
   return true;
 }
 
 function canDeleteWidget(widget) {
-  return Boolean(widget?.hasAttribute('data-widget-copy'));
+  return widgetLinks.has(widget) || Boolean(widget?.hasAttribute('data-widget-copy'));
 }
 
 function deleteSelectedWidget() {
   const widget = objects.get(selected);
   if (!canDeleteWidget(widget)) return;
+  const link = widgetLinks.get(widget);
+  if (link) {
+    recordWidgetPlacement(link, 'deleted');
+    return;
+  }
   const before = captureScene();
   widget.querySelector(':scope > .widget-target').setAttribute('aria-pressed', 'false');
   widgets.splice(widgets.indexOf(widget), 1);
   objects.delete(widget.dataset.object);
-  unitsPositions.delete(widget);
   widget.remove();
   syncWidgetLayers();
   select('block');
@@ -670,54 +819,31 @@ function deleteSelectedWidget() {
 }
 
 function paintWidgetOutlines(outlines) {
-  const frame = ({ x, y, width, height }, outline, angle = 0) =>
-    `<span class="scene-object" data-outline="${outline}" style="left:${x}px;top:${y}px;width:${width}px;height:${height}px;rotate:${angle}deg"></span>`;
-  widgetOutlines.innerHTML = outlines.map(({ rect, outline, angle }) =>
-    (angle && outline !== 'hover' ? frame(rotationBounds(rect, angle), 'ancestor') : '') + frame(rect, outline, angle)).join('');
+  const frame = ({ x, y, width, height }, outline, angle, shared) =>
+    `<span class="scene-object" data-outline="${outline}" ${shared ? 'data-shared' : ''} style="left:${x}px;top:${y}px;width:${width}px;height:${height}px;rotate:${angle}deg"></span>`;
+  widgetOutlines.innerHTML = outlines.map(({ rect, outline, angle, shared }) =>
+    (angle && outline !== 'hover' ? frame(rotationBounds(rect, angle), 'ancestor', 0, shared) : '') +
+    frame(rect, outline, angle, shared)).join('');
 }
 
 function updateOutlines() {
   if (gesture?.started) {
-    for (const [name, element] of objects) {
-      const container = name === 'section' || name === 'block';
-      const resizing = gesture.resize && name === selected;
-      element.dataset.outline = container ? 'ancestor' : resizing ? 'resize' : '';
+    for (const widget of widgets) {
+      widget.dataset.outline = gesture.resize && widget.dataset.object === selected ? 'resize' : '';
     }
     widgetOutlines.replaceChildren();
     return;
   }
-
-  const childSelected = parentOf(selected) === 'block';
-  const childHovered = parentOf(hovered) === 'block';
-  const edge = {
-    section: selected === 'block' || childSelected ? 'ancestor' : '',
-    block: childSelected || (selected === 'section' && childHovered) ? 'ancestor' : '',
-  };
-
-  if (!selected && hovered) {
-    edge[hovered] = 'hover';
-    for (let ancestor = parentOf(hovered); ancestor; ancestor = parentOf(ancestor)) {
-      edge[ancestor] = 'ancestor';
-    }
-  }
-  if (childHovered || (selected === 'section' && hovered === 'block')) edge[hovered] = 'hover';
-  if ((selected === 'block' || childSelected) && hovered === 'section') edge.section = 'hover';
-  if (childSelected && hovered === 'block') edge.block = 'hover';
-  if (selected) edge[selected] = 'selected';
-
-  for (const [name, element] of objects) element.dataset.outline = edge[name] || '';
   const space = blockSpace(block);
-  paintWidgetOutlines(widgets.filter(widget => edge[widget.dataset.object]).map(widget => ({
-    rect: space.rect(widget), outline: edge[widget.dataset.object], angle: widgetAngle(widget),
-  })));
-}
-
-function resizeBounds(space) {
-  const page = canvasPage.getBoundingClientRect();
-  const topLeft = space.point(page.left, page.top);
-  // The canvas also includes the empty workspace below the page.
-  const bottomRight = space.point(page.right, editor.getBoundingClientRect().bottom);
-  return { left: topLeft.x, top: topLeft.y, right: bottomRight.x, bottom: bottomRight.y };
+  const outlines = [];
+  for (const widget of widgets) {
+    const id = widget.dataset.object;
+    const outline = id === selected ? 'selected' : id === hovered ? 'hover' : '';
+    widget.dataset.outline = outline;
+    if (outline) outlines.push({ rect: space.rect(widget), outline, angle: widgetAngle(widget),
+      shared: outline === 'selected' && widgetLinks.has(widget) });
+  }
+  paintWidgetOutlines(outlines);
 }
 
 function closeStyleChanges() {
@@ -728,7 +854,7 @@ function closeStyleChanges() {
 
 function placeStyleChanges(marker) {
   const surface = editor.getBoundingClientRect();
-  const canvas = canvasPage.getBoundingClientRect();
+  const canvas = block.getBoundingClientRect();
   const anchor = marker.getBoundingClientRect();
   const scale = surface.width / editor.clientWidth;
   const gap = parseFloat(getComputedStyle(styleChanges).getPropertyValue('--informer-gap'));
@@ -759,7 +885,8 @@ function syncStyleInformer(widget) {
   const marker = toolbar.querySelector('[data-text-style-informer]');
   if (!marker) return;
   const size = textFontSize(widget);
-  marker.hidden = size === textPresets[widget.dataset.widgetType].size;
+  const placeholderSize = parseFloat(getComputedStyle(widget).getPropertyValue('--placeholder-font-size'));
+  marker.hidden = size === (placeholderSize || textPresets[widget.dataset.widgetType].size);
   if (marker.hidden) closeStyleChanges();
   else {
     styleChangesSize.textContent = String(size);
@@ -807,58 +934,55 @@ function resizeCursor(direction, angle) {
 function renderSelection(magneticLines = '') {
   const dragging = Boolean(gesture?.started);
   const widget = parentOf(selected) === 'block' ? objects.get(selected) : null;
-  if (dragging || !widget) closeStyleChanges();
+  const shared = widgetLinks.has(gesture?.widget ?? widget);
+  toolbar.toggleAttribute('data-shared', shared);
+  marks.toggleAttribute('data-shared', shared);
+  rotationControl.toggleAttribute('data-shared', shared);
+  angleBadge.toggleAttribute('data-shared', shared);
+  if (dragging || !widget) {
+    closeStyleChanges();
+    closeWidgetMenu();
+  }
   toolbar.hidden = !selected || dragging;
   if (!toolbar.hidden) {
     const surface = editor.getBoundingClientRect();
     const target = objects.get(selected).getBoundingClientRect();
+    const canvas = block.getBoundingClientRect();
     const scale = surface.width / editor.clientWidth;
     const toolbarGap = 6;
-    const spaceAbove = (target.top - canvasPage.getBoundingClientRect().top) / scale;
-    const below = spaceAbove < toolbar.offsetHeight + toolbarGap;
-    toolbar.toggleAttribute('data-below-edge', below);
-    toolbar.style.left = `${(target.left - surface.left) / scale}px`;
-    toolbar.style.top = `${(target.top - surface.top) / scale + (below ? toolbarGap : -toolbarGap)}px`;
+    const anchorX = widget ? Math.min(target.left, canvas.right - toolbar.getBoundingClientRect().width) : target.left;
+    toolbar.style.left = `${(anchorX - surface.left) / scale}px`;
+    toolbar.style.top = selected === 'block' ? '0px' : `${(target.top - surface.top) / scale - toolbarGap}px`;
   }
-  if (!widget || dragging) {
-    resizeSurface.remove();
-    resizeHitArea.remove();
-  }
+  if (!widget || dragging) resizeHitArea.remove();
   rotationControl.hidden = !widget || (dragging && !gesture.rotation);
-  for (const handle of guideHandles) handle.hidden = selected !== 'block' || dragging;
   if (dragging) {
     marks.replaceChildren();
   } else if (widget) {
     const space = blockSpace(block);
     const rect = space.rect(widget);
     const angle = widgetAngle(widget);
-    const bounds = resizeBounds(space);
-    Object.assign(resizeSurface.style, { left: `${bounds.left}px`, top: `${bounds.top}px`, width: `${bounds.right - bounds.left}px`, height: `${bounds.bottom - bounds.top}px` });
-    const hitRect = { ...rect, x: rect.x - bounds.left, y: rect.y - bounds.top };
-    for (const [key, value] of Object.entries(hitRect)) resizeHitArea.style.setProperty(`--resize-hit-${key}`, `${value}px`);
+    for (const [key, value] of Object.entries(rect)) resizeHitArea.style.setProperty(`--resize-hit-${key}`, `${value}px`);
     resizeHitArea.style.rotate = `${angle}deg`;
     for (const handle of resizeHitArea.children) handle.style.cursor = angle ? resizeCursor(handle.dataset.resizeHandle, angle) : '';
-    if (!resizeHitArea.isConnected) {
-      resizeSurface.append(resizeHitArea);
-      block.append(resizeSurface);
-    }
+    if (!resizeHitArea.isConnected) block.append(resizeHitArea);
     placeRotationControl(rect, angle);
     marks.innerHTML = spacingLines(widget, rotationBounds(rect, angle), space) + magneticLines;
     syncStyleInformer(widget);
   } else {
-    marks.innerHTML = selected === 'block' ? blockIndicators : '';
+    marks.replaceChildren();
   }
-  syncBlockSettingsTrigger();
   const deleteButton = toolbar.querySelector('[data-delete-widget]');
   if (deleteButton) deleteButton.disabled = !canDeleteWidget(widget);
   updateOutlines();
+  positionWidgetMenu();
 }
 
 function select(next) {
   if (selected === next) return;
   if (gesture?.rotation) finishDrag();
   closeStyleChanges();
-  setBlockSettingsOpen(false);
+  closeWidgetMenu();
   if (selected) objects.get(selected)?.querySelector(':scope > .widget-target').setAttribute('aria-pressed', 'false');
   selected = next;
   if (next) {
@@ -866,12 +990,14 @@ function select(next) {
     const type = element.dataset.widgetType ?? next;
     element.querySelector(':scope > .widget-target').setAttribute('aria-pressed', 'true');
     toolbar.dataset.owner = next;
+    toolbar.dataset.widgetType = type;
     toolbar.setAttribute('aria-label', `Тулбар — ${labels[type]}`);
     toolbar.innerHTML = toolbars[type].join('');
     for (let ancestor = parentOf(next); ancestor; ancestor = parentOf(ancestor)) collapsedLayers.delete(ancestor);
   } else {
     hovered = null;
     delete toolbar.dataset.owner;
+    delete toolbar.dataset.widgetType;
     toolbar.removeAttribute('aria-label');
     toolbar.replaceChildren();
   }
@@ -885,18 +1011,19 @@ function hover(next) {
   updateOutlines();
 }
 
-scene.addEventListener('pointermove', (event) => {
+block.addEventListener('pointermove', (event) => {
   if (event.pointerType === 'touch' || gesture?.started) return;
   const target = event.target.closest('.widget-target');
   hover(target?.parentElement.dataset.object || null);
 });
 
-scene.addEventListener('pointerleave', () => hover(null));
-scene.addEventListener('pointercancel', () => hover(null));
+block.addEventListener('pointerleave', () => hover(null));
+block.addEventListener('pointercancel', () => hover(null));
 
 editor.addEventListener('pointerdown', (event) => {
   ignoreDragClick = false;
   if (!styleChanges.contains(event.target) && !event.target.closest('[data-text-style-informer]')) closeStyleChanges();
+  if (!widgetMenu.contains(event.target) && !event.target.closest('[data-widget-menu]')) closeWidgetMenu();
 });
 
 editor.addEventListener('click', (event) => {
@@ -919,21 +1046,16 @@ editor.addEventListener('click', (event) => {
     deleteSelectedWidget();
     return;
   }
+  const menuTrigger = event.target.closest('[data-widget-menu]');
+  if (menuTrigger) {
+    toggleWidgetMenu(menuTrigger, event.detail === 0);
+    return;
+  }
   if (layersAnchor.contains(event.target)) {
     const toggle = event.target.closest('[data-layer-toggle]')?.dataset.layerToggle;
     const row = event.target.closest('[data-layer-id]')?.dataset.layerId;
     if (toggle) toggleLayer(toggle);
     else if (row && !event.target.closest('.layer-actions')) select(row);
-    return;
-  }
-
-  if (selected === 'block' && event.target.closest('[data-block-settings]')) {
-    setBlockSettingsOpen(settingsPanel.hidden);
-    return;
-  }
-  if (event.target.closest('[data-settings-close]')) {
-    setBlockSettingsOpen(false);
-    toolbar.querySelector('[data-block-settings]')?.focus();
     return;
   }
 
@@ -944,10 +1066,6 @@ editor.addEventListener('click', (event) => {
     return;
   }
 
-  if (!scene.contains(event.target) && !toolbar.contains(event.target)) {
-    if (selected === 'section') select(null);
-    return;
-  }
   const target = event.target.closest('.widget-target');
   if (target) select(target.parentElement.dataset.object);
 });
@@ -972,7 +1090,7 @@ function paintRotation(space) {
     const rect = space.rect(widget);
     renderSelection();
     placeRotationControl(rect, angle);
-    paintWidgetOutlines([{ rect, outline: 'selected', angle }]);
+    paintWidgetOutlines([{ rect, outline: 'selected', angle, shared: widgetLinks.has(widget) }]);
     marks.innerHTML = spacingLines(widget, rotationBounds(rect, angle), space);
   }
   showRotationAngle(rotation, angle);
@@ -1052,20 +1170,9 @@ block.addEventListener('pointerdown', (event) => {
     gesture = { ...pointer, widget, resize: resizeStart(widget, direction, space, point) };
     return;
   }
-  const handle = event.target.closest('[data-guide-handle]');
-  const line = event.target.closest('[data-guide]');
-  const existing = line && guides.find(guide => guide.button === line);
-  if (handle || existing) {
-    const guide = existing || createGuide(handle.dataset.guideHandle);
-    const position = existing ? guidePositionInPixels(guide, space) : null;
-    const grab = existing ? point[guide.axis] - position : 0;
-    gesture = { ...pointer, guide, grab, guidePosition: position };
-    return;
-  }
-
   const target = event.target.closest('.widget-target');
   const widget = target?.parentElement;
-  if (!widgets.includes(widget) || !space.contains(point)) return;
+  if (!widgets.includes(widget)) return;
 
   const origin = space.rect(widget);
   const footprint = rotationBounds(origin, widgetAngle(widget));
@@ -1076,23 +1183,15 @@ block.addEventListener('pointerdown', (event) => {
 });
 
 function startDrag() {
-  const { resize, guide, widget, origin } = gesture;
+  const { resize, widget, origin } = gesture;
   gesture.before = captureScene();
   gesture.started = true;
-  if (!settingsPanel.hidden) setBlockSettingsOpen(false);
   if (resize) {
     editor.dataset.resizing = resize.direction;
     if (resize.angle) editor.style.setProperty('--resize-cursor', resizeCursor(resize.direction, resize.angle));
     renderSelection();
     return;
   }
-  if (guide) {
-    editor.dataset.guideDrag = guide.axis;
-    if (guide.position === null) guideLayer.append(guide.button);
-    renderSelection();
-    return;
-  }
-
   const preview = widget.cloneNode(true);
   preview.removeAttribute('data-object');
   preview.removeAttribute('data-outline');
@@ -1101,7 +1200,7 @@ function startDrag() {
   preview.style.left = `${origin.x}px`;
   preview.style.top = `${origin.y}px`;
   widget.classList.add('drag-origin');
-  block.append(preview);
+  widgetContent.append(preview);
   gesture.preview = preview;
   editor.classList.add('is-dragging');
   grid.hidden = false;
@@ -1116,7 +1215,6 @@ function magnetGuide(axis, match, rect) {
   const movingStart = rect[across];
   const movingEnd = movingStart + rect[length];
   const ranges = match.targets.flatMap((target) => {
-    if (target.guide) return [];
     const targetStart = target[across];
     const targetEnd = targetStart + target[length];
     const targetBaseline = !vertical && target.baselines.some(offset => Math.abs(target.y + offset - match.coordinate) < .001);
@@ -1144,21 +1242,8 @@ function describeWidget(element, space) {
   return { ...rotationBounds(space.rect(element), angle), isBlock: false, baselines: angle ? [] : space.baselines(element) };
 }
 
-function guideTargetsInPixels(space) {
-  return guides.map(guide => ({ ...guide, position: guidePositionInPixels(guide, space) }));
-}
-
-function highlightSnappedGuides(...matches) {
-  const aligned = new Set(matches.flatMap(match => match?.targets.map(target => target.guide?.button) ?? []));
-  for (const guide of guides) guide.button.toggleAttribute('data-snapped', aligned.has(guide.button));
-}
-
-function exactSpatialMatches(rect, targets, space, guides = [], distance = 0) {
-  const grab = {
-    x: Math.min(Math.max(0, -rect.x), space.width - rect.x),
-    y: Math.min(Math.max(0, -rect.y), space.height - rect.y),
-  };
-  return snapPosition(rect, rect, targets, space, grab, { distance, guides });
+function exactSpatialMatches(rect, targets, space, distance = 0) {
+  return snapPosition(rect, rect, targets, space, { distance });
 }
 
 function exactWidgetGuides(widget, space, rect = describeWidget(widget, space)) {
@@ -1171,6 +1256,10 @@ const arrowMoves = { ArrowLeft: ['x', -1], ArrowRight: ['x', 1], ArrowUp: ['y', 
 const shortcutKeys = { KeyC: 'c', KeyV: 'v', KeyZ: 'z' };
 
 document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && !widgetMenu.hidden) {
+    closeWidgetMenu(true);
+    return;
+  }
   if (gesture?.rotation) {
     if (event.key === 'Shift' && !gesture.rotation.shift) {
       gesture.rotation.shift = true;
@@ -1202,15 +1291,12 @@ document.addEventListener('keydown', (event) => {
   const moving = describeWidget(widget, space);
   const modelRect = space.rect(widget);
   const [axis, direction] = arrowMoves[event.key];
-  const size = axis === 'x' ? 'width' : 'height';
-  const max = Math.max(0, space[size] - moving[size]);
-  const value = Math.max(Math.min(0, moving[axis]), Math.min(moving[axis] + direction, Math.max(max, moving[axis])));
-  if (value === moving[axis]) return;
   const before = captureScene();
-  const rect = { ...moving, [axis]: value };
-  saveUnitPosition(widget, { ...modelRect, [axis]: modelRect[axis] + value - moving[axis] }, space, axis);
+  const rect = { ...moving, [axis]: moving[axis] + direction };
+  modelRect[axis] += direction;
+  setWidgetPosition(widget.style, modelRect);
+  recordWidgetChange(widget, before);
   renderSelection(exactWidgetGuides(widget, space, rect));
-  recordChange(before);
 });
 
 document.addEventListener('keyup', (event) => {
@@ -1219,36 +1305,18 @@ document.addEventListener('keyup', (event) => {
   paintRotation(blockSpace(block));
 });
 
-function moveGuide(space, point) {
-  const { guide, grab } = gesture;
-  const { axis } = guide;
-  const result = space.contains(point)
-    ? snapGuidePosition(axis, point[axis] - grab, widgets.map(widget => describeWidget(widget, space)), space)
-    : null;
-  gesture.guidePosition = result?.position ?? null;
-  paintGuide(guide, gesture.guidePosition, { snapped: Boolean(result?.match) });
-  const percentOf = usesPercentageAlignment() ? guideExtent(axis, space) : 0;
-  marks.innerHTML = axis === 'x'
-    ? spacingLine('from-left', 0, space.height / 2, gesture.guidePosition ?? 0, true, percentOf)
-    : spacingLine('from-top', space.width / 2, 0, gesture.guidePosition ?? 0, true, percentOf);
-  hideLabelsThatDoNotFit();
-}
-
 function moveDrag(space, point) {
   const { widget, preview, grab, origin, footprint } = gesture;
   const targets = widgets.filter(other => other !== widget).map(other => describeWidget(other, space));
-  const result = snapPosition({ x: point.x - grab.x, y: point.y - grab.y }, describeWidget(widget, space), targets, space, grab, {
-    guides: guideTargetsInPixels(space),
-  });
+  const result = snapPosition({ x: point.x - grab.x, y: point.y - grab.y }, describeWidget(widget, space), targets, space);
   const { rect } = result;
   const delta = { x: rect.x - footprint.x, y: rect.y - footprint.y };
   const previewRect = { ...origin, x: origin.x + delta.x, y: origin.y + delta.y };
-  highlightSnappedGuides(result.x, result.y);
 
   // The committed widget stays in place until pointerup.
   preview.style.translate = `${delta.x}px ${delta.y}px`;
-  paintWidgetOutlines([{ rect: previewRect, outline: 'selected', angle: widgetAngle(widget) }]);
-  marks.innerHTML = spacingLines(widget, rect, space, { showLabels: true, percentages: usesPercentageAlignment() })
+  paintWidgetOutlines([{ rect: previewRect, outline: 'selected', angle: widgetAngle(widget), shared: widgetLinks.has(widget) }]);
+  marks.innerHTML = spacingLines(widget, rect, space, { showLabels: true })
     + magnetGuide('x', result.x, rect) + magnetGuide('y', result.y, rect);
   hideLabelsThatDoNotFit();
   gesture.result = previewRect;
@@ -1259,31 +1327,24 @@ function restoreResize(widget, resize) {
   widget.toggleAttribute('data-resized', resize.resized);
 }
 
-function resizeAnchor(start, size, direction, min, max) {
+function resizeAnchor(start, size, direction) {
   const fraction = (1 - direction) / 2;
-  const position = start + size * fraction;
-  const before = position - Math.min(min, start);
-  const after = Math.max(max, start + size) - position;
-  const maxSize = direction < 0 ? before : direction > 0 ? after : 2 * Math.min(before, after);
-  return { position, fraction, maxSize };
+  return { position: start + size * fraction, fraction };
 }
 
-function renderedResizeMatch(axis, rect, limits, targets, space, guideTargets) {
+function renderedResizeMatch(axis, rect, limits, targets, space) {
   if (!limits.direction) return null;
   const { direction, fixed } = limits;
   const size = axis === 'x' ? rect.width : rect.height;
   const edge = rect[axis] + (direction > 0 ? size : 0);
   // CSS layout can quantize fractional pixel coordinates.
   const tolerance = .04;
-  const actual = snapResizeSize(axis, (edge - fixed) * direction, limits, targets, space, guideTargets, tolerance);
+  const actual = snapResizeSize(axis, (edge - fixed) * direction, limits, targets, space, tolerance);
   return actual.distance <= tolerance ? actual.match : null;
 }
 
-function applyResizeFrame(widget, rect, text, fontSize, height, bottomLimit) {
-  const properties = {
-    width: `${rect.width}px`, height,
-    'max-height': bottomLimit === undefined ? 'none' : `${bottomLimit - rect.y}px`,
-  };
+function applyResizeFrame(widget, rect, text, fontSize, height) {
+  const properties = { width: `${rect.width}px`, height };
   for (const [key, value] of Object.entries(text?.metrics ?? {})) {
     properties[key] = `${value * (fontSize / text.metrics['font-size'])}px`;
   }
@@ -1294,7 +1355,7 @@ function applyResizeFrame(widget, rect, text, fontSize, height, bottomLimit) {
   widget.style.top = `${rect.y}px`;
 }
 
-function snapRotatedFrame(rect, resize, axes, targets, space, guideTargets, bounds, minSize) {
+function snapRotatedFrame(rect, resize, axes, targets, space, minSize) {
   const { origin, angle } = resize;
   const widthDelta = rect.width - origin.width;
   const heightDelta = rect.height - origin.height;
@@ -1302,7 +1363,6 @@ function snapRotatedFrame(rect, resize, axes, targets, space, guideTargets, boun
   if (travel < .01) return rect;
   const step = { width: widthDelta / travel, height: heightDelta / travel };
   const footprint = rotationBounds(rect, angle);
-  const initial = rotationBounds(origin, angle);
   const frameAt = (offset) => anchoredResize(origin, rect.width + step.width * offset, rect.height + step.height * offset, ...axes, angle);
   const probe = rotationBounds(frameAt(1), angle);
   let best;
@@ -1311,12 +1371,11 @@ function snapRotatedFrame(rect, resize, axes, targets, space, guideTargets, boun
       const coordinate = footprint[axis] + footprint[extent] * portion;
       const speed = probe[axis] + probe[extent] * portion - coordinate;
       if (Math.abs(speed) < .001) continue;
-      const limits = { fixed: 0, direction: 1, min: -Infinity, max: Infinity };
-      const snap = snapResizeSize(axis, coordinate, limits, targets, space, guideTargets);
+      const limits = { fixed: 0, direction: 1, min: -Infinity };
+      const snap = snapResizeSize(axis, coordinate, limits, targets, space);
       if (!snap.match || (best && snap.distance >= best.distance)) continue;
       const candidate = frameAt((snap.size - coordinate) / speed);
       if (candidate.width < minSize.width || candidate.height < minSize.height) continue;
-      if (resizeFraction(initial, rotationBounds(candidate, angle), bounds) < 1 - 1e-8) continue;
       best = { rect: candidate, distance: snap.distance };
     }
   }
@@ -1346,13 +1405,7 @@ function moveRotatedResize(space, cursor, event) {
     width = origin.width * factor;
     height = origin.height * factor;
   }
-  const bounds = resizeBounds(space);
-  const initialFootprint = rotationBounds(origin, angle);
   const frame = (w, h) => anchoredResize(origin, w, h, ...axes, angle);
-  const constrain = (w, h) => {
-    const fraction = resizeFraction(initialFootprint, rotationBounds(frame(w, h), angle), bounds);
-    return frame(origin.width + (w - origin.width) * fraction, origin.height + (h - origin.height) * fraction);
-  };
   const autoHeight = text && horizontal && !vertical && Math.abs(width - origin.width) >= .01;
   const measureHeight = (rect) => {
     applyResizeFrame(widget, rect, text, initialFont, 'auto');
@@ -1360,21 +1413,15 @@ function moveRotatedResize(space, cursor, event) {
   };
   if (autoHeight) height = measureHeight(frame(width, height));
   const targets = widgets.filter(other => other !== widget).map(other => describeWidget(other, space));
-  const guideTargets = guideTargetsInPixels(space);
-  const free = constrain(width, height);
-  let next = snapRotatedFrame(free, resize, axes, targets, space, guideTargets, bounds, minSize);
-  if (autoHeight) next = constrain(next.width, measureHeight(next));
+  const free = frame(width, height);
+  let next = snapRotatedFrame(free, resize, axes, targets, space, minSize);
+  if (autoHeight) next = frame(next.width, measureHeight(next));
   let fontSize = initialFont;
   if (scalingText) {
     const scaledFont = initialFont * next.width / origin.width;
     fontSize = Math.max(1, Math.round(scaledFont));
     if (next === free) {
-      const byFont = (size) => frame(origin.width * size / initialFont, origin.height * size / initialFont);
-      next = byFont(fontSize);
-      if (resizeFraction(initialFootprint, rotationBounds(next, angle), bounds) < 1 - 1e-8) {
-        fontSize = Math.max(1, Math.floor(scaledFont));
-        next = byFont(fontSize);
-      }
+      next = frame(origin.width * fontSize / initialFont, origin.height * fontSize / initialFont);
     }
   }
   const changed = Math.abs(next.width - origin.width) >= .01 || Math.abs(next.height - origin.height) >= .01;
@@ -1385,14 +1432,13 @@ function moveRotatedResize(space, cursor, event) {
   }
   const rect = space.rect(widget);
   const footprint = { ...rotationBounds(rect, angle), baselines: [] };
-  const matches = exactSpatialMatches(footprint, targets, space, guideTargets, .04);
+  const matches = exactSpatialMatches(footprint, targets, space, .04);
   paintResizeFeedback(widget, rect, footprint, space, matches.x, matches.y);
 }
 
 function paintResizeFeedback(widget, rect, footprint, space, xMatch, yMatch) {
-  highlightSnappedGuides(xMatch, yMatch);
-  paintWidgetOutlines([{ rect, outline: 'resize', angle: widgetAngle(widget) }]);
-  marks.innerHTML = spacingLines(widget, footprint, space, { showLabels: true, percentages: usesPercentageAlignment() })
+  paintWidgetOutlines([{ rect, outline: 'resize', angle: widgetAngle(widget), shared: widgetLinks.has(widget) }]);
+  marks.innerHTML = spacingLines(widget, footprint, space, { showLabels: true })
     + magnetGuide('x', xMatch, footprint) + magnetGuide('y', yMatch, footprint);
   hideLabelsThatDoNotFit();
 }
@@ -1407,32 +1453,29 @@ function moveResize(space, cursor, event) {
   const [horizontal, vertical] = resizeDirections[direction];
   const dx = (cursor.x - point.x) * horizontal;
   const dy = (cursor.y - point.y) * vertical;
-  const bounds = resizeBounds(space);
-  const x = resizeAnchor(origin.x, origin.width, horizontal, bounds.left, bounds.right);
-  const y = resizeAnchor(origin.y, origin.height, vertical, bounds.top, bounds.bottom);
-  const scalingText = Boolean(text && (event.ctrlKey || event.metaKey));
+  const x = resizeAnchor(origin.x, origin.width, horizontal);
+  const y = resizeAnchor(origin.y, origin.height, vertical);
+  const scalingText = Boolean(text && horizontal && vertical && (event.ctrlKey || event.metaKey));
   const proportional = widget.dataset.widgetType === 'image' || scalingText;
-  const maxFactor = Math.min(x.maxSize / origin.width, y.maxSize / origin.height);
   const initialFont = text?.metrics['font-size'];
+  const minFactor = scalingText ? 1 / initialFont : 0;
   let fontSize = initialFont;
   let factor = 1;
-  let width = horizontal ? Math.min(x.maxSize, Math.max(minWidth, origin.width + dx)) : origin.width;
-  let height = vertical ? Math.min(y.maxSize, Math.max(minHeight, origin.height + dy)) : origin.height;
+  let width = horizontal ? Math.max(minWidth, origin.width + dx) : origin.width;
+  let height = vertical ? Math.max(minHeight, origin.height + dy) : origin.height;
   let visibleRect;
   if (proportional) {
     // At a corner, project onto the original diagonal. At an edge, use only its axis.
     const growth = (dx * origin.width + dy * origin.height) / ((horizontal * origin.width) ** 2 + (vertical * origin.height) ** 2);
-    factor = Math.min(1 + growth, maxFactor);
+    factor = Math.max(1 + growth, minFactor);
     width = origin.width * factor;
     height = origin.height * factor;
   }
   const targets = widgets.filter(other => other !== widget).map(other => describeWidget(other, space));
-  const guideTargets = guideTargetsInPixels(space);
-  const minFactor = scalingText ? 1 / initialFont : 0;
-  const horizontalLimits = { fixed: x.position, direction: horizontal, min: proportional ? origin.width * minFactor : minWidth, max: proportional ? origin.width * maxFactor : x.maxSize };
-  const verticalLimits = { fixed: y.position, direction: vertical, min: proportional ? origin.height * minFactor : minHeight, max: proportional ? origin.height * maxFactor : y.maxSize };
-  const snapX = horizontal && width > 0 && snapResizeSize('x', width, horizontalLimits, targets, space, guideTargets);
-  const snapY = vertical && height > 0 && snapResizeSize('y', height, verticalLimits, targets, space, guideTargets);
+  const horizontalLimits = { fixed: x.position, direction: horizontal, min: proportional ? origin.width * minFactor : minWidth };
+  const verticalLimits = { fixed: y.position, direction: vertical, min: proportional ? origin.height * minFactor : minHeight };
+  const snapX = horizontal && width > 0 && snapResizeSize('x', width, horizontalLimits, targets, space);
+  const snapY = vertical && height > 0 && snapResizeSize('y', height, verticalLimits, targets, space);
   if (proportional) {
     const alignX = snapX?.match && (!snapY?.match || snapX.distance <= snapY.distance);
     const snappedFactor = alignX ? snapX.size / origin.width : snapY?.match ? snapY.size / origin.height : null;
@@ -1440,7 +1483,6 @@ function moveResize(space, cursor, event) {
     if (scalingText) {
       fontSize = Math.max(1, Math.round(initialFont * factor));
       if (snappedFactor === null) {
-        fontSize = Math.min(fontSize, Math.floor(initialFont * maxFactor));
         factor = fontSize / initialFont;
       }
     }
@@ -1457,15 +1499,15 @@ function moveResize(space, cursor, event) {
       const previous = { style: widget.style.cssText, resized: widget.hasAttribute('data-resized') };
       const next = { x: x.position - width * x.fraction, y: y.position - height * y.fraction, width };
       const renderedHeight = text && !scalingText && horizontal && !vertical ? 'auto' : `${height}px`;
-      applyResizeFrame(widget, next, text, fontSize, renderedHeight, Math.max(bounds.bottom, origin.y + origin.height));
+      applyResizeFrame(widget, next, text, fontSize, renderedHeight);
       const rendered = space.rect(widget);
       if (rendered.width && rendered.height) visibleRect = rendered;
       else restoreResize(widget, previous);
     }
   }
   const rect = visibleRect ?? space.rect(widget);
-  const xMatch = renderedResizeMatch('x', rect, horizontalLimits, targets, space, guideTargets);
-  const yMatch = renderedResizeMatch('y', rect, verticalLimits, targets, space, guideTargets);
+  const xMatch = renderedResizeMatch('x', rect, horizontalLimits, targets, space);
+  const yMatch = renderedResizeMatch('y', rect, verticalLimits, targets, space);
   paintResizeFeedback(widget, rect, rect, space, xMatch, yMatch);
 }
 
@@ -1481,55 +1523,22 @@ document.addEventListener('pointermove', (event) => {
     trackRotation(space, point, event);
     return;
   }
-  if (!gesture.guide && !gesture.resize && !space.contains(point)) {
-    ignoreDragClick = true;
-    finishDrag();
-    return;
-  }
   if (!gesture.started) {
     const dx = event.clientX - gesture.clientX;
     const dy = event.clientY - gesture.clientY;
-    const guide = gesture.guide;
     const [horizontal, vertical] = gesture.resize ? resizeDirections[gesture.resize.direction] : [1, 1];
-    const axisMove = guide?.axis === 'x' ? dx : dy;
-    const distance = guide ? (guide.position === null ? axisMove : Math.abs(axisMove)) : Math.hypot(dx * horizontal, dy * vertical);
+    const distance = Math.hypot(dx * horizontal, dy * vertical);
     if (distance < DRAG_START_DISTANCE) return;
     startDrag();
   }
   if (!block.hasPointerCapture(event.pointerId)) block.setPointerCapture(event.pointerId);
   if (gesture.resize) moveResize(space, point, event);
-  else if (gesture.guide) moveGuide(space, point);
   else moveDrag(space, point);
 });
 
-function finishGuide(guide, position, commit) {
-  delete editor.dataset.guideDrag;
-  const isNew = guide.position === null;
-  if (commit && position !== null) {
-    const space = blockSpace(block);
-    if (isNew || Math.abs(position - guidePositionInPixels(guide, space)) >= .01) {
-      guide.position = usesPercentageAlignment() ? position / guideExtent(guide.axis, space) * 100 : position;
-    }
-    if (isNew) guides.push(guide);
-    paintSavedGuide(guide);
-  } else if (isNew || commit) {
-    guide.button.remove();
-    if (!isNew) {
-      guides.splice(guides.indexOf(guide), 1);
-      if (selected !== 'block') {
-        select('block');
-        return;
-      }
-    }
-  } else {
-    paintSavedGuide(guide);
-  }
-  renderSelection();
-}
-
 function finishDrag(commit = false) {
   if (!gesture) return;
-  const { id, widget, preview, result, rotation, resize, guide, guidePosition, started, before, origin } = gesture;
+  const { id, widget, preview, result, rotation, resize, started, before, origin } = gesture;
   gesture = null;
   if (block.hasPointerCapture(id)) block.releasePointerCapture(id);
   if (rotation) {
@@ -1538,8 +1547,8 @@ function finishDrag(commit = false) {
     ignoreDragClick = true;
     hovered = null;
     if (!commit) setWidgetAngle(widget, rotation.angle);
+    if (commit && started) recordWidgetChange(widget, before);
     renderSelection();
-    if (commit && started) recordChange(before);
     return;
   }
   if (!started) return;
@@ -1556,35 +1565,26 @@ function finishDrag(commit = false) {
         if (widget.style.getPropertyValue('--resize-height') === 'auto') {
           widget.style.setProperty('--resize-height', `${rect.height}px`);
         }
-        saveUnitPosition(widget, rect, space);
       }
     }
     delete editor.dataset.resizing;
     editor.style.removeProperty('--resize-cursor');
-    highlightSnappedGuides();
+    if (commit) recordWidgetChange(widget, before);
     renderSelection();
-    if (commit) recordChange(before);
     return;
   }
-  if (guide) {
-    finishGuide(guide, guidePosition, commit);
-    if (commit) recordChange(before);
-    return;
-  }
-
   preview.remove();
   widget.classList.remove('drag-origin');
   editor.classList.remove('is-dragging');
   grid.hidden = true;
-  for (const line of guides) line.button.removeAttribute('data-snapped');
 
   if (commit) {
     const { x, y } = result;
     if (Math.abs(x - origin.x) >= .01 || Math.abs(y - origin.y) >= .01) {
-      saveUnitPosition(widget, result, blockSpace(block));
+      setWidgetPosition(widget.style, { x, y });
     }
     select(widget.dataset.object);
-    recordChange(before);
+    recordWidgetChange(widget, before);
   }
   renderSelection();
 }
@@ -1608,14 +1608,8 @@ document.addEventListener('pointerup', (event) => {
     finishDrag(true);
     return;
   }
-  if (gesture.guide) {
-    moveGuide(space, point);
-    finishDrag(true);
-    return;
-  }
-  const inside = space.contains(point);
-  if (inside) moveDrag(space, point);
-  finishDrag(inside);
+  moveDrag(space, point);
+  finishDrag(true);
 });
 
 document.addEventListener('pointercancel', (event) => {
@@ -1623,36 +1617,376 @@ document.addEventListener('pointercancel', (event) => {
 });
 
 block.addEventListener('lostpointercapture', (event) => {
-  if (event.target === block && gesture?.id === event.pointerId && (gesture.rotation || gesture.resize || event.buttons === 0)) finishDrag();
+  if (event.target === block && gesture?.id === event.pointerId) finishDrag();
 });
 
 window.addEventListener('blur', () => {
   closeStyleChanges();
   finishDrag();
 });
+window.addEventListener('scroll', positionWidgetMenu, { passive: true });
+window.addEventListener('resize', positionWidgetMenu);
 
-const viewport = document.querySelector('.demo-viewport');
-const stage = document.querySelector('.demo-stage');
+const canvasArea = block.parentElement;
+const referenceCanvasWidth = 1478;
 
-function fitStage() {
-  const scale = Math.min(1, viewport.clientWidth / stage.offsetWidth);
-  const height = Math.max(900 * scale, window.innerHeight);
-  viewport.style.height = `${height}px`;
-  stage.style.height = `${height / scale}px`;
-  stage.style.transform = `scale(${scale})`;
+function fitCanvas() {
+  const style = getComputedStyle(editor);
+  const width = editor.clientWidth - parseFloat(style.getPropertyValue('--canvas-closed-inset'))
+    - parseFloat(style.getPropertyValue('--canvas-right-inset'));
+  const scale = Math.min(1, width / referenceCanvasWidth);
+  if (scale <= 0) return;
+  editor.style.setProperty('--canvas-scale', scale);
   if (selected && !gesture) renderSelection();
 }
 
-window.addEventListener('resize', fitStage);
-fitStage();
+const pagesSidebar = editor.querySelector('.left-sidebar');
+const pagesRail = pagesSidebar.querySelector('.pages-rail');
+const pagesPanel = pagesSidebar.querySelector('.pages-panel');
+const pagesList = pagesSidebar.querySelector('.pages-list');
+const slideIndicators = pagesSidebar.querySelector('.slide-indicators');
+const slideMenu = pagesSidebar.querySelector('.slide-menu');
+const pagesHeading = pagesSidebar.querySelector('.pages-heading');
+pagesHeading.insertAdjacentHTML('beforeend', `
+  ${control('Добавить слайд', glyph('eadd', 'small'), 'pages-add', 'data-slide-action="add"')}
+  ${control('Закрепить страницы', glyph('ebfb'), 'pages-pin', 'data-slide-action="pin" aria-pressed="false"')}`);
+const pagesAdd = pagesHeading.querySelector('.pages-add');
+const pagesPin = pagesHeading.querySelector('.pages-pin');
+slideMenu.innerHTML = [
+  ['rename', 'Переименовать', 'e698'],
+  ['duplicate', 'Дублировать', 'e669'],
+  ['hide', 'Скрыть', 'e651'],
+  ['delete', 'Удалить', 'eb72'],
+].map(([action, label, icon]) =>
+  control(label, `${glyph(icon)}<span>${label}</span>`, 'slide-menu-item',
+    `data-slide-action="${action}" ${action === 'hide' ? 'disabled' : ''}`)
+).join('') + control('Закрыть меню слайда', artwork('bcc75d32161c2d9f.svg'), 'slide-menu-close', 'data-slide-action="close-menu"');
 
 syncWidgetLayers();
-const initialSpace = blockSpace(block);
-for (const widget of widgets) saveUnitPosition(widget, initialSpace.rect(widget), initialSpace);
-const initialScene = captureScene();
-renderSelection();
+let nextSlideId = 1;
+const firstSlide = createSlide('Слайд 1', widgets);
+const presentation = { slides: [firstSlide], activeId: firstSlide.id, links: new Set() };
+const pages = { draft: null, menuId: null, pinned: false, pointer: false, keyboard: false, railOpen: false, dismissed: false };
+
+function createSlide(name, elements, inherited = []) {
+  const id = `slide-${nextSlideId++}`;
+  for (const { link, widget } of inherited) {
+    const member = newLinkedMember(link, widget);
+    link.members.set(id, member);
+    setMemberBinding(member, link);
+  }
+  elements.forEach((widget, index) => widget.style.setProperty('--widget-depth', elements.length - index));
+  const initial = captureScene(elements, null);
+  return { id, name, block: { id: `${id}-block`, scene: initial, initial, history: { undo: [], redo: [] } } };
+}
+
+function activeSlide() {
+  return presentation.slides.find(slide => slide.id === presentation.activeId);
+}
+
+function openSlide(slide) {
+  if (!slide || slide.id === presentation.activeId) return;
+  finishDrag();
+  select(null);
+  const previous = activeSlide();
+  if (previous) previous.block.scene = captureScene();
+  collapsedLayers.clear();
+  if (!copiedWidget?.link) copiedWidget = null;
+  ignoreDragClick = false;
+  presentation.activeId = slide.id;
+  block.dataset.slideBlock = slide.block.id;
+  restoreScene(slide.block.scene, null);
+  syncHistoryButtons();
+}
+
+function renderNavigation() {
+  const current = presentation.slides.findIndex(slide => slide.id === presentation.activeId);
+  const numbers = presentation.slides.map((slide, index) =>
+    `<span class="slide-navigation-page"${slide.id === presentation.activeId ? ' aria-current="page"' : ''}>${index + 1}</span>`
+  ).join('');
+  const arrow = (icon, available) =>
+    `<span class="slide-navigation-arrow${available ? ' is-available' : ''}" aria-hidden="true">${glyph(icon)}</span>`;
+  for (const widget of widgets) {
+    const navigation = widget.querySelector('.slide-navigation');
+    if (navigation) navigation.innerHTML = arrow('e9a9', current > 0) + numbers
+      + arrow('e9ab', current < presentation.slides.length - 1);
+  }
+}
+
+function renderPages() {
+  slideIndicators.innerHTML = presentation.slides.map(slide =>
+    `<span${slide.id === presentation.activeId ? ' data-current' : ''}></span>`
+  ).join('');
+  pagesList.replaceChildren(...presentation.slides.map(slide => {
+    if (pages.draft?.id === slide.id) return nameEditor();
+    const row = document.createElement('li');
+    row.className = 'slide-row';
+    const current = slide.id === presentation.activeId;
+    row.toggleAttribute('data-current', current);
+    row.innerHTML = `
+      <button type="button" class="slide-name" data-slide-action="open" ${current ? 'aria-current="page"' : ''}></button>
+      ${control('Команды слайда', glyph('e9d9', 'small'), 'slide-more',
+        `data-slide-action="menu" aria-controls="slide-menu" aria-expanded="${pages.menuId === slide.id}"`)}`;
+    row.dataset.slide = slide.id;
+    row.querySelector('.slide-name').textContent = slide.name;
+    row.querySelector('.slide-more').setAttribute('aria-label', `Команды слайда «${slide.name}»`);
+    return row;
+  }));
+  if (pages.draft && !pages.draft.id) pagesList.append(nameEditor());
+  slideMenu.querySelector('[data-slide-action="delete"]').disabled = presentation.slides.length === 1;
+  syncPagesPanel();
+  renderNavigation();
+  if (selected && !gesture) renderSelection();
+}
+
+function nameEditor() {
+  const row = document.createElement('li');
+  row.className = 'slide-row slide-name-editor';
+  if (pages.draft.id === presentation.activeId) row.setAttribute('aria-current', 'page');
+  row.innerHTML = `
+    <form class="slide-name-form">
+      <input type="text" aria-label="Имя слайда" autocomplete="off" required>
+      <button type="submit" class="control slide-name-save" aria-label="Сохранить имя слайда">${glyph('e75e', 'small')}</button>
+      ${control('Отменить ввод имени', glyph('e66c'), 'slide-name-cancel', 'data-slide-action="cancel"')}
+    </form>`;
+  row.querySelector('input').value = pages.draft.name;
+  return row;
+}
+
+function syncPagesPanel() {
+  const open = pages.pinned || (!pages.dismissed && (pages.pointer || pages.keyboard || pages.railOpen)) || !!pages.draft || !!pages.menuId;
+  pagesSidebar.toggleAttribute('data-expanded', open);
+  pagesRail.setAttribute('aria-expanded', String(open));
+  pagesPanel.inert = !open;
+}
+
+function showSlideMenu(id, focus = false) {
+  pagesList.querySelector('[aria-expanded="true"]')?.setAttribute('aria-expanded', 'false');
+  pages.menuId = id;
+  slideMenu.hidden = !id;
+  if (id) {
+    const trigger = pagesList.querySelector(`[data-slide="${id}"] .slide-more`);
+    trigger.setAttribute('aria-expanded', 'true');
+    positionSlideMenu();
+    if (focus) slideMenu.querySelector('.slide-menu-item').focus();
+  }
+  syncPagesPanel();
+}
+
+function positionSlideMenu() {
+  if (!pages.menuId) return;
+  const trigger = pagesList.querySelector(`[data-slide="${pages.menuId}"] .slide-more`);
+  const panelRect = pagesPanel.getBoundingClientRect();
+  const top = trigger.getBoundingClientRect().top - panelRect.top - 10;
+  slideMenu.style.top = `${Math.max(0, Math.min(top, pagesPanel.clientHeight - slideMenu.offsetHeight))}px`;
+}
+
+function nameTaken(name, exceptId) {
+  return presentation.slides.some(slide => slide.id !== exceptId
+    && slide.name.toLocaleLowerCase('ru') === name.toLocaleLowerCase('ru'));
+}
+
+function startSlideName(slide) {
+  if (pages.draft) {
+    showSlideMenu(null);
+    pagesList.querySelector('input').focus();
+    return;
+  }
+  let number = presentation.slides.length + 1;
+  while (!slide && nameTaken(`Слайд ${number}`)) number++;
+  pages.draft = { id: slide?.id, name: slide?.name ?? `Слайд ${number}` };
+  showSlideMenu(null);
+  renderPages();
+  const input = pagesList.querySelector('input');
+  input.focus();
+  input.setSelectionRange(input.value.length, input.value.length);
+}
+
+function blankSlideWidgets() {
+  return ['heading', 'text'].map(type => {
+    const widget = document.createElement('div');
+    widget.className = `widget ${type} scene-object empty-slide-widget`;
+    widget.dataset.object = `widget-${nextWidgetId++}`;
+    widget.dataset.widgetType = type;
+    const content = document.createElement(type === 'heading' ? 'h1' : 'ul');
+    content.dataset.placeholder = type === 'heading' ? 'Заголовок 1' : 'Введите текст';
+    widget.append(content);
+    widget.insertAdjacentHTML('beforeend', `<button type="button" class="widget-target" aria-label="Выбрать ${labels[type]}" aria-pressed="false"></button>`);
+    return widget;
+  });
+}
+
+function addBlankSlide(name) {
+  const inherited = [...presentation.links].reverse().filter(link => link.placement.state === 'linked')
+    .map(link => ({ link, widget: cloneWidget(link.template, link.geometry.angle) }));
+  const slide = createSlide(name, [...inherited.map(({ widget }) => widget), ...blankSlideWidgets()], inherited);
+  presentation.slides.push(slide);
+  openSlide(slide);
+}
+
+function duplicateSlide(slide) {
+  finishDrag();
+  const scene = slide === activeSlide() ? captureScene() : slide.block.scene;
+  const inherited = [];
+  const local = [];
+  for (const entry of scene.entries) {
+    const widget = cloneWidget(entry.widget, entry.angle);
+    const link = widgetLinks.get(entry.widget);
+    widget.style.cssText = entry.style;
+    widget.toggleAttribute('data-resized', entry.resized);
+    if (link) inherited.push({ link, widget });
+    else local.push(widget);
+  }
+  let name = `${slide.name} (Копия)`;
+  for (let number = 2; nameTaken(name); number++) name = `${slide.name} (Копия ${number})`;
+  const copy = createSlide(name, [...inherited.map(({ widget }) => widget), ...local], inherited);
+  presentation.slides.splice(presentation.slides.indexOf(slide) + 1, 0, copy);
+  openSlide(copy);
+}
+
+function deleteSlide(slide) {
+  if (presentation.slides.length === 1) return;
+  const index = presentation.slides.indexOf(slide);
+  presentation.slides.splice(index, 1);
+  for (const link of presentation.links) link.members.delete(slide.id);
+  if (slide.id === presentation.activeId) openSlide(presentation.slides[index] ?? presentation.slides[index - 1]);
+}
+
+pagesList.addEventListener('submit', event => {
+  event.preventDefault();
+  if (!pages.draft || !event.target.matches('.slide-name-form')) return;
+  const input = event.target.querySelector('input');
+  const name = input.value.trim();
+  input.setCustomValidity(!name ? 'Введите имя слайда' :
+    nameTaken(name, pages.draft.id) ? 'Слайд с таким именем уже есть' : '');
+  if (!input.reportValidity()) return;
+
+  const slide = presentation.slides.find(entry => entry.id === pages.draft.id);
+  pages.draft = null;
+  if (slide) {
+    slide.name = name;
+  } else {
+    addBlankSlide(name);
+    pages.dismissed = !pages.pinned;
+    pages.keyboard = false;
+  }
+  renderPages();
+  if (slide || pages.pinned) pagesList.querySelector(`[data-slide="${(slide ?? activeSlide()).id}"] .slide-name`)?.focus();
+});
+pagesList.addEventListener('input', event => {
+  event.target.setCustomValidity('');
+  pages.draft.name = event.target.value;
+});
+pagesList.addEventListener('scroll', positionSlideMenu);
+
+pagesSidebar.addEventListener('pointerenter', event => {
+  if (event.pointerType === 'touch') return;
+  pages.pointer = true;
+  syncPagesPanel();
+});
+pagesSidebar.addEventListener('pointerleave', () => {
+  pages.pointer = false;
+  pages.dismissed = false;
+  syncPagesPanel();
+});
+pagesSidebar.addEventListener('focusin', event => {
+  pages.keyboard = event.target.matches(':focus-visible') && event.target !== pagesRail;
+  syncPagesPanel();
+});
+pagesSidebar.addEventListener('focusout', event => {
+  if (pagesSidebar.contains(event.relatedTarget)) return;
+  pages.keyboard = false;
+  syncPagesPanel();
+});
+pagesRail.addEventListener('click', () => {
+  pages.railOpen = true;
+  pages.dismissed = false;
+  syncPagesPanel();
+  pagesAdd.focus();
+});
+
+function closeSlideMenu(returnFocus) {
+  const trigger = pagesList.querySelector('[aria-expanded="true"]');
+  if (returnFocus) trigger?.focus();
+  showSlideMenu(null);
+}
+
+pagesSidebar.addEventListener('click', event => {
+  const button = event.target.closest('[data-slide-action]');
+  if (!button) return;
+  const action = button.dataset.slideAction;
+  const id = button.closest('[data-slide]')?.dataset.slide ?? pages.menuId;
+  const slide = presentation.slides.find(entry => entry.id === id);
+  switch (action) {
+    case 'pin':
+      pages.pinned = !pages.pinned;
+      finishDrag();
+      editor.toggleAttribute('data-pages-pinned', pages.pinned);
+      pagesPin.setAttribute('aria-pressed', String(pages.pinned));
+      pagesPin.setAttribute('aria-label', pages.pinned ? 'Открепить страницы' : 'Закрепить страницы');
+      pagesPin.innerHTML = glyph(pages.pinned ? 'ebfa' : 'ebfb');
+      fitCanvas();
+      syncPagesPanel();
+      break;
+    case 'menu':
+      showSlideMenu(pages.menuId === id ? null : id, event.detail === 0);
+      break;
+    case 'close-menu':
+      closeSlideMenu(true);
+      break;
+    case 'add':
+    case 'rename':
+      startSlideName(action === 'rename' ? slide : null);
+      break;
+    case 'cancel': {
+      const { id: editedId } = pages.draft;
+      pages.draft = null;
+      renderPages();
+      (editedId ? pagesList.querySelector(`[data-slide="${editedId}"] .slide-more`) : pagesAdd)?.focus();
+      break;
+    }
+    case 'open':
+      showSlideMenu(null);
+      openSlide(slide);
+      renderPages();
+      pagesList.querySelector(`[data-slide="${id}"] .slide-name`)?.focus();
+      break;
+    case 'duplicate':
+    case 'delete':
+      if (pages.draft?.id === id) pages.draft = null;
+      showSlideMenu(null);
+      if (action === 'duplicate') duplicateSlide(slide);
+      else deleteSlide(slide);
+      renderPages();
+      pagesList.querySelector('[aria-current="page"]')?.focus();
+      break;
+  }
+});
+
+document.addEventListener('pointerdown', event => {
+  if (pages.railOpen && !pagesSidebar.contains(event.target)) {
+    pages.railOpen = false;
+    syncPagesPanel();
+  }
+  if (pages.menuId && !slideMenu.contains(event.target) && !event.target.closest('.slide-more')) showSlideMenu(null);
+});
+pagesSidebar.addEventListener('keydown', event => {
+  if (event.key !== 'Escape') return;
+  if (pages.menuId) closeSlideMenu(true);
+  else if (pages.draft) pagesList.querySelector('.slide-name-cancel')?.click();
+  else if (!pages.pinned) {
+    pages.railOpen = false;
+    pages.dismissed = true;
+    pagesRail.focus();
+    syncPagesPanel();
+  }
+});
+
+block.dataset.slideBlock = firstSlide.block.id;
+fitCanvas();
 new ResizeObserver(() => {
-  if (gesture) return;
-  if (!settingsPanel.hidden) settingsPanel.querySelector('[data-block-height]').textContent = block.clientHeight;
-  if (selected) renderSelection();
-}).observe(block);
+  fitCanvas();
+  positionSlideMenu();
+}).observe(canvasArea);
+renderPages();
+renderSelection();

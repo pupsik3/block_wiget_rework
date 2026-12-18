@@ -16,7 +16,6 @@ export function blockSpace(block) {
       x: (clientX - bounds.left) / scaleX,
       y: (clientY - bounds.top) / scaleY,
     }),
-    contains: ({ x, y }) => x >= 0 && x <= width && y >= 0 && y <= height,
     rect(element) {
       const style = getComputedStyle(element);
       return {
@@ -82,10 +81,6 @@ function snapAxis(axis, proposed, moving, targets, min, max, distance) {
   }
 
   for (const target of targets) {
-    if (target.guide) {
-      if (target.guide.axis === axis) consider(target, [target.guide.position], allMovingPoints);
-      continue;
-    }
     consider(target, anchors(target[size]).map(offset => target[axis] + offset), target.isBlock ? edges : allMovingPoints);
     if (axis === 'y' && target.baselines.length) {
       consider(target, target.baselines.map(offset => target.y + offset), allMovingPoints);
@@ -104,19 +99,15 @@ function snapAxis(axis, proposed, moving, targets, min, max, distance) {
   return { position: match.position, match: { coordinate: match.coordinate, targets: [...aligned], movingBaseline } };
 }
 
-function alignmentTargets(widgets, bounds, guides) {
+function alignmentTargets(widgets, bounds) {
   const block = { x: 0, y: 0, width: bounds.width, height: bounds.height, baselines: [], isBlock: true };
-  return [...widgets, ...guides.map(guide => ({ guide, isBlock: false })), block];
+  return [...widgets, block];
 }
 
-export function snapPosition(proposed, moving, widgets, bounds, grab, {
-  guides = [], withinBlock = false, distance = SNAP_DISTANCE,
-} = {}) {
-  const targets = alignmentTargets(widgets, bounds, guides);
-  const x = snapAxis('x', proposed.x, moving, targets, withinBlock ? 0 : -grab.x,
-    bounds.width - (withinBlock ? moving.width : grab.x), distance);
-  const y = snapAxis('y', proposed.y, moving, targets, withinBlock ? 0 : -grab.y,
-    bounds.height - (withinBlock ? moving.height : grab.y), distance);
+export function snapPosition(proposed, moving, widgets, bounds, { distance = SNAP_DISTANCE } = {}) {
+  const targets = alignmentTargets(widgets, bounds);
+  const x = snapAxis('x', proposed.x, moving, targets, -Infinity, Infinity, distance);
+  const y = snapAxis('y', proposed.y, moving, targets, -Infinity, Infinity, distance);
 
   return {
     rect: { x: x.position, y: y.position, width: moving.width, height: moving.height },
@@ -125,17 +116,13 @@ export function snapPosition(proposed, moving, widgets, bounds, grab, {
   };
 }
 
-export function snapGuidePosition(axis, proposed, widgets, bounds, distance = SNAP_DISTANCE) {
-  const extent = axis === 'x' ? bounds.width : bounds.height;
-  return snapAxis(axis, proposed, { width: 0, height: 0, baselines: [] }, widgets, 0, extent, distance);
-}
-
-export function snapResizeSize(axis, size, limits, widgets, bounds, guides, distance = SNAP_DISTANCE) {
-  const { fixed, direction, min, max } = limits;
+export function snapResizeSize(axis, size, limits, widgets, bounds, distance = SNAP_DISTANCE) {
+  const { fixed, direction, min } = limits;
   const proposed = fixed + direction * size;
-  const minEdge = fixed + Math.min(direction * min, direction * max);
-  const maxEdge = fixed + Math.max(direction * min, direction * max);
-  const targets = alignmentTargets(widgets, bounds, guides);
+  const edgeLimit = fixed + direction * min;
+  const minEdge = direction > 0 ? edgeLimit : -Infinity;
+  const maxEdge = direction < 0 ? edgeLimit : Infinity;
+  const targets = alignmentTargets(widgets, bounds);
   const { position, match } = snapAxis(axis, proposed, { width: 0, height: 0, baselines: [] }, targets, minEdge, maxEdge, distance);
   return { size: (position - fixed) * direction, match, distance: Math.abs(position - proposed) };
 }

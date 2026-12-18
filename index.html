@@ -3,9 +3,9 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Сайт</title>
-    <link rel="stylesheet" href="./editor.css?v=text-style-informer-2">
-    <script type="module" src="./editor.js?v=text-style-informer-2"></script>
+    <title>Презентация Торги</title>
+    <link rel="stylesheet" href="./editor.css?v=presentation-9">
+    <script type="module" src="./editor.js?v=presentation-9"></script>
   </head>
   <body>
     <div class="demo-viewport">
@@ -13,26 +13,27 @@
         <div class="demo-workspace">
           <div class="editor">
             <header class="editor-header" aria-label="Шапка конструктора">
-              <span class="site-name">Сайт</span>
-              <div class="viewport-tools" id="viewport-tools"></div>
+              <div class="document-title"><img src="./assets/a0867c9356546e5e.svg" alt=""><span>Презентация Торги</span></div>
               <div class="header-tools" id="header-tools"></div>
             </header>
 
-            <aside class="left-sidebar" aria-label="Левый сайдбар"><span></span></aside>
-
-            <main class="page" aria-label="Рабочая область">
-              <header class="page-header">
-                <div class="page-header-content">
-                  <button type="button" class="page-menu" aria-label="Меню сайта" aria-disabled="true" tabindex="-1"><span class="icon small" aria-hidden="true">&#xea98;</span></button>
-                  <img class="page-logo" src="./assets/66772bd6921ca0e2.svg" alt="">
-                  <button type="button" class="sign-in" aria-disabled="true" tabindex="-1">Войти</button>
+            <aside class="left-sidebar" aria-label="Страницы">
+              <button type="button" class="pages-rail" aria-label="Открыть страницы" aria-controls="pages-panel" aria-expanded="false">
+                <span class="slide-indicators" aria-hidden="true"></span>
+              </button>
+              <section id="pages-panel" class="pages-panel" aria-labelledby="pages-title">
+                <div class="pages-heading">
+                  <h2 id="pages-title">Страницы</h2>
                 </div>
-              </header>
+                <ul class="pages-list" aria-label="Слайды"></ul>
+                <div id="slide-menu" class="slide-menu" role="group" aria-label="Команды слайда" hidden></div>
+              </section>
+            </aside>
 
-              <section class="section scene-object" data-object="section" aria-label="Секция">
-                <button type="button" class="widget-target" aria-label="Выбрать Секцию" aria-pressed="false"></button>
-                <div class="block scene-object" data-object="block" role="group" aria-label="Блок">
-                  <button type="button" class="widget-target" aria-label="Выбрать Блок" aria-pressed="false"></button>
+            <div class="canvas-area">
+              <main class="block" data-object="block" aria-label="Блок">
+                <button type="button" class="widget-target" aria-label="Выбрать Блок" aria-pressed="false"></button>
+                <div class="canvas-widgets">
                   <div class="widget heading scene-object" data-object="heading">
                     <h1>Доверьте участие в&nbsp;торгах экспертам Тензора</h1>
                     <button type="button" class="widget-target" aria-label="Выбрать Заголовок" aria-pressed="false"></button>
@@ -52,13 +53,21 @@
                     <div class="picture"><img src="./assets/c11cbd7acae61603.png" alt="Руководитель направления «Сопровождение торгов»" draggable="false"></div>
                     <button type="button" class="widget-target" aria-label="Выбрать Изображение" aria-pressed="false"></button>
                   </div>
+                  <div class="widget logo-image scene-object" data-object="logo" data-widget-type="image" data-label="Логотип sabytrade">
+                    <img src="./assets/2274246346.svg" alt="sabytrade" draggable="false">
+                    <button type="button" class="widget-target" aria-label="Выбрать логотип sabytrade" aria-pressed="false"></button>
+                  </div>
+                  <div class="widget navigation scene-object" data-object="navigation" data-horizontal-anchor="right" data-vertical-anchor="bottom">
+                    <div class="slide-navigation"></div>
+                    <button type="button" class="widget-target" aria-label="Выбрать Навигацию" aria-pressed="false"></button>
+                  </div>
                 </div>
-              </section>
-            </main>
+              </main>
+            </div>
 
             <aside class="right-sidebar" aria-label="Правый сайдбар">
               <div class="sidebar-tools" id="sidebar-tools"></div>
-              <button type="button" class="help" aria-label="Справка" aria-disabled="true" tabindex="-1"><img src="./assets/028c97a85a8a662e.svg" alt=""></button>
+              <button type="button" class="help" aria-label="Справка" aria-disabled="true" tabindex="-1"><img src="./assets/abbbb8e3aca8845b.svg" alt=""></button>
             </aside>
 
             <div id="selection-toolbar" class="selection-toolbar" role="group" hidden></div>
@@ -71,7 +80,7 @@
             <div class="system-device-size"><span>1600х900</span><span>монитор</span></div>
           </div>
           <div class="system-options">
-            <h2 id="system-title">Доработки виджета Блок</h2>
+            <h2 id="system-title">Конструктор презентаций</h2>
             <div class="system-scenario">
               <span class="system-scenario-marker"><img src="./assets/f97c954f637c380c.svg" alt=""></span>
               <span>Сводная доработок</span>

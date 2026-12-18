@@ -48,17 +48,3 @@ export function anchoredResize(origin, width, height, horizontal, vertical, angl
   return { x: center.x + shift.x - width / 2, y: center.y + shift.y - height / 2, width, height };
 }
 
-export function resizeFraction(from, to, bounds) {
-  const start = [from.x, from.y, from.x + from.width, from.y + from.height];
-  const end = [to.x, to.y, to.x + to.width, to.y + to.height];
-  const limits = [bounds.left, bounds.top, bounds.right, bounds.bottom];
-  let fraction = 1;
-  for (let index = 0; index < limits.length; index++) {
-    const sign = index < 2 ? -1 : 1;
-    const delta = sign * (end[index] - start[index]);
-    if (delta <= 1e-8) continue;
-    const room = Math.max(0, sign * (limits[index] - start[index]));
-    fraction = Math.min(fraction, room / delta);
-  }
-  return fraction;
-}
