@@ -1423,6 +1423,12 @@ function combineWidgets(type) {
   }));
   const bounds = multipleBounds(space, children);
   const stack = type === 'horizontal-stack' || type === 'vertical-stack';
+  if (stack) {
+    const mainAxis = type === 'vertical-stack' ? 'y' : 'x';
+    const crossAxis = mainAxis === 'y' ? 'x' : 'y';
+    positions.sort((a, b) => a.footprint[mainAxis] - b.footprint[mainAxis]
+      || a.footprint[crossAxis] - b.footprint[crossAxis]);
+  }
   const container = document.createElement('div');
   container.className = 'widget layout-container scene-object';
   container.dataset.object = `widget-${nextWidgetId++}`;
