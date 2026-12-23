@@ -52,6 +52,41 @@ img { display: block; }
   min-height: 100dvh;
 }
 .demo-workspace { min-width: 0; }
+.editor-confirmation {
+  position: fixed;
+  inset: auto;
+  translate: -50% -50%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  width: 350px;
+  height: 222px;
+  max-width: none;
+  max-height: none;
+  border-radius: 8px;
+  box-shadow: 0 0 46px #0000001f, 0 0 15px #0000001f;
+  background-color: white;
+  background-image: url("data:image/svg+xml;utf8,<svg viewBox='0 0 350 222' xmlns='http://www.w3.org/2000/svg' preserveAspectRatio='none'><rect x='0' y='0' height='100%' width='100%' fill='url(%23grad)' opacity='0.08'/><defs><radialGradient id='grad' gradientUnits='userSpaceOnUse' cx='0' cy='0' r='10' gradientTransform='matrix(30.15 54.463 44.907 -36.988 87.5 -33.544)'><stop stop-color='rgb(12,148,255)' stop-opacity='0' offset='0'/><stop stop-color='rgb(12,148,255)' stop-opacity='1' offset='1'/></radialGradient></defs></svg>");
+  color: #000;
+  font-family: Inter, sans-serif;
+  letter-spacing: -.0141em;
+  text-align: center;
+}
+.editor-confirmation::backdrop { background: transparent; }
+.confirmation-marker { width: 40px; height: 3px; border-radius: 100px; background: #0c94ff; margin: 20px auto; }
+.confirmation-content { display: flex; flex-direction: column; gap: 8px; padding: 1px 24px 24px; }
+.confirmation-content p { margin: 0; font-weight: 400; line-height: normal; }
+#confirmation-message { font-size: 18px; }
+#confirmation-details { font-size: 15px; color: #656c87; }
+.confirmation-buttons { display: flex; justify-content: center; gap: 12px; }
+.confirmation-buttons button { width: 80px; height: 24px; border: 1px solid #529edc; border-radius: 100px; background: white; font-size: 14px; padding: 0 12px 1px; white-space: nowrap; cursor: pointer; }
+.confirmation-buttons button[data-confirmation-choice='current'] { width: 106px; }
+.confirmation-buttons button:hover, .confirmation-buttons button:active { border-color: #0065b8; }
+.confirmation-buttons button:active { background: #f5faff; }
+.confirmation-buttons button[data-confirmation-choice='cancel']:active { background: white; }
+.confirmation-buttons button.confirmation-primary { border-color: #f88f62; }
+.confirmation-buttons button.confirmation-primary:hover, .confirmation-buttons button.confirmation-primary:active { border-color: #f55714; }
+.confirmation-buttons button.confirmation-primary:active { background: #fff8f5; }
 .editor {
   --canvas-scale: 1;
   --editor-header-height: 44px;
@@ -91,6 +126,18 @@ img { display: block; }
 .head-command:hover { color: var(--icon-hover); background: var(--panel-hover); }
 .head-command:active { color: var(--icon-hover); background: var(--panel-press); }
 .head-command:disabled { color: #ccc; background: none; cursor: default; }
+.reset-menu { position: absolute; z-index: 20; width: 270px; padding: 8px 8px 12px; background: white; border-radius: 8px; box-shadow: 0 0 46px #0000001f, 0 0 15px #0000001f; }
+.reset-menu header { height: 28px; display: flex; align-items: center; justify-content: space-between; padding-left: 12px; padding-right: 4px; color: #8991a9; font-size: 14px; letter-spacing: 1.25px; text-transform: uppercase; white-space: nowrap; }
+.reset-menu-close { width: 24px; height: 24px; }
+.reset-menu-close img { display: none; }
+.reset-menu-close img:first-child { display: block; }
+.reset-menu-close:is(:hover, :active) img:first-child { display: none; }
+.reset-menu-close:hover img:nth-child(2) { display: block; }
+.reset-menu-close:active img:nth-child(2) { display: none; }
+.reset-menu-close:active img:nth-child(3) { display: block; }
+.reset-menu-items { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.reset-menu-items button { height: 32px; border-radius: 16px; padding: 1px 16px 0 12px; text-align: left; font-size: 16px; cursor: pointer; }
+.reset-menu-items button:hover { background: #f3f4f8; }
 .head-command.preview, .head-command.preview:is(:hover, :active) { color: #298e3c; }
 .zoom-tools, .revision { gap: 6px; }
 .zoom-icon:is(:hover, :active) { color: var(--icon-hover); }

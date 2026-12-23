@@ -80,6 +80,45 @@ const layersTree = layersPanel.querySelector('.layers-tree');
 const undoButton = editor.querySelector('[data-history="undo"]');
 const redoButton = editor.querySelector('[data-history="redo"]');
 const resetButton = editor.querySelector('[data-reset-scene]');
+const resetMenu = document.createElement('section');
+resetMenu.id = 'reset-menu';
+resetMenu.className = 'reset-menu';
+resetMenu.setAttribute('aria-label', 'Сбросить изменения');
+resetMenu.hidden = true;
+resetMenu.innerHTML = `<header><span>Сбросить изменения</span>
+  ${control('Закрыть меню сброса', artwork('98d5130d27aaba31.svg') + artwork('3f4dae7daf4e0c82.svg') + artwork('62230663aa02333f.svg'), 'reset-menu-close', 'data-reset-choice="cancel"')}</header>
+  <div class="reset-menu-items"><button type="button" data-reset-choice="slide">Текущего слайда</button>
+  <button type="button" data-reset-choice="presentation">Всей презентации</button></div>`;
+editor.append(resetMenu);
+resetButton.setAttribute('aria-controls', resetMenu.id);
+resetButton.setAttribute('aria-expanded', 'false');
+
+function closeResetMenu(focus = false) {
+  resetMenu.hidden = true;
+  resetButton.setAttribute('aria-expanded', 'false');
+  if (focus) resetButton.focus({ preventScroll: true });
+}
+
+function positionResetMenu() {
+  if (resetMenu.hidden) return;
+  const surface = editor.getBoundingClientRect();
+  const button = resetButton.getBoundingClientRect();
+  resetMenu.style.left = `${Math.max(0, Math.min(button.left - surface.left, editor.clientWidth - 270))}px`;
+  resetMenu.style.top = '4px';
+}
+
+function toggleResetMenu(keyboard) {
+  if (!resetMenu.hidden) return closeResetMenu(keyboard);
+  closeWidgetMenu();
+  resetMenu.hidden = false;
+  resetButton.setAttribute('aria-expanded', 'true');
+  positionResetMenu();
+  if (keyboard) resetMenu.querySelector('[data-reset-choice="slide"]').focus();
+}
+document.addEventListener('pointerdown', event => {
+  if (!resetMenu.hidden && !resetMenu.contains(event.target) && !resetButton.contains(event.target)) closeResetMenu();
+});
+window.addEventListener('resize', positionResetMenu);
 
 for (const line of block.querySelectorAll('h1, li')) {
   const probe = document.createElement('span');
@@ -646,13 +685,16 @@ function syncHistoryButtons(currentKey) {
   const { history, initial } = activeSlide().block;
   undoButton.disabled = !history.undo.length;
   redoButton.disabled = !history.redo.length;
-  resetButton.disabled = undoButton.disabled || (currentKey ?? captureScene().key) === initial.key;
+  const modified = (currentKey ?? captureScene().key) !== initial.key;
+  resetButton.disabled = !modified && presentation.slides.length === 1 && presentation.slides[0] === firstSlide
+    && firstSlide.name === firstSlideName && !history.undo.length
+    && ![...presentation.links].some(link => link.placement.state === 'linked');
 }
 
-function recordChange(before, paste) {
+function recordChange(before, paste, metadata = {}) {
   const after = captureScene();
   if (before.key === after.key) return;
-  addHistoryChange({ before, after, paste }, after.key);
+  addHistoryChange({ before, after, paste, ...metadata }, after.key);
 }
 
 function addHistoryChange(change, currentKey) {
@@ -728,10 +770,17 @@ function runHistory(action) {
 }
 
 function resetScene() {
-  if (resetButton.disabled) return;
   finishDrag();
   closeWidgetMenu();
-  const { history, initial } = activeSlide().block;
+  closeResetMenu();
+  const { history } = activeSlide().block;
+  // Undo the structural operations originating on this slide before rebuilding its baseline.
+  // A promoted container must be retired on every slide before its children can become roots.
+  for (const change of [...history.undo].reverse()) {
+    if (change.resetGrouping) change.resetGrouping();
+    else if (change.groupContainer) discardGroupLinks(change.groupContainer);
+  }
+  const { initial } = activeSlide().block;
   history.undo.length = 0;
   history.redo.length = 0;
   collapsedLayers.clear();
@@ -744,6 +793,64 @@ function resetScene() {
     }
   });
   restoreScene(sceneSnapshot(entries, initial.selected));
+  activeSlide().block.scene = captureScene();
+  syncHistoryButtons();
+}
+
+function discardGroupLinks(container) {
+  const family = new Set([container]);
+  const links = new Set();
+  let changed;
+  do {
+    changed = false;
+    for (const link of presentation.links) {
+      if (links.has(link) || ![...link.members.values()].some(member => family.has(member.widget))) continue;
+      links.add(link);
+      for (const member of link.members.values()) family.add(member.widget);
+      changed = true;
+    }
+  } while (changed);
+  for (const link of [...links].reverse()) applyWidgetPlacement(link, { state: 'deleted' });
+}
+
+function resetPresentation() {
+  finishDrag();
+  closeResetMenu();
+  closeWidgetMenu();
+  select(null);
+  for (const link of presentation.links) {
+    for (const member of link.members.values()) {
+      setMemberBinding(member, null);
+      removedSharedWidgets.delete(member.widget);
+    }
+  }
+  presentation.links.clear();
+  presentation.slides = [firstSlide];
+  presentation.activeId = firstSlide.id;
+  firstSlide.name = firstSlideName;
+  firstSlide.block.initial = pristineScene;
+  firstSlide.block.scene = pristineScene;
+  firstSlide.block.history = { undo: [], redo: [] };
+  block.dataset.slideBlock = firstSlide.block.id;
+  nextSlideId = 2;
+  nextWidgetId = 1;
+  nextLinkId = 1;
+  copiedWidget = null;
+  collapsedLayers.clear();
+  pages.draft = null;
+  pages.menuId = null;
+  pages.pinned = false;
+  pages.railOpen = false;
+  pages.keyboard = false;
+  pages.dismissed = true;
+  slideMenu.hidden = true;
+  editor.removeAttribute('data-pages-pinned');
+  pagesPin.setAttribute('aria-pressed', 'false');
+  pagesPin.setAttribute('aria-label', 'Закрепить страницы');
+  pagesPin.innerHTML = glyph('ebfb', 'small');
+  restoreScene(pristineScene, null);
+  fitCanvas();
+  renderPages();
   syncHistoryButtons();
 }
 
@@ -939,12 +1046,7 @@ function recordWidgetPlacement(link, state) {
   } });
 }
 
-function toggleWidgetPlacement(widget) {
-  const existing = widgetLinks.get(widget);
-  if (existing) {
-    recordWidgetPlacement(existing, 'local');
-    return;
-  }
+function createWidgetLink(widget) {
   const geometry = linkedGeometry(widget);
   const link = {
     id: `placement-${nextLinkId++}`,
@@ -958,6 +1060,16 @@ function toggleWidgetPlacement(widget) {
     members: new Map([[presentation.activeId, { widget, layer: widgets.indexOf(widget), saved: captureWidget(widget) }]]),
   };
   presentation.links.add(link);
+  return link;
+}
+
+function toggleWidgetPlacement(widget) {
+  const existing = widgetLinks.get(widget);
+  if (existing) {
+    recordWidgetPlacement(existing, 'local');
+    return;
+  }
+  const link = createWidgetLink(widget);
   recordWidgetPlacement(link, 'linked');
 }
 
@@ -1350,8 +1462,77 @@ function multipleBounds(space, elements = selectedMany) {
 }
 
 function canCombine() {
-  return selectedMany.length > 1 && !selectedMany.some(widget => widgetLinks.has(widget));
+  return selectedMany.length > 1;
 }
+
+// Reusable confirmation surface in the top layer; the editor remains inert while open.
+const confirmation = document.createElement('dialog');
+confirmation.className = 'editor-confirmation';
+confirmation.setAttribute('aria-labelledby', 'confirmation-message');
+confirmation.setAttribute('aria-describedby', 'confirmation-details');
+confirmation.innerHTML = `<div class="confirmation-marker"></div>
+  <div class="confirmation-content"><p id="confirmation-message"></p><p id="confirmation-details"></p></div>
+  <div class="confirmation-buttons"></div>`;
+document.body.append(confirmation);
+let pendingConfirmation = null;
+
+function positionConfirmation() {
+  if (!confirmation.open) return;
+  const rect = editor.getBoundingClientRect();
+  confirmation.style.left = `${(Math.max(0, rect.left) + Math.min(innerWidth, rect.right)) / 2}px`;
+  confirmation.style.top = `${(Math.max(0, rect.top) + Math.min(innerHeight, rect.bottom)) / 2}px`;
+}
+
+function openConfirmation({ message, details, buttons, respond }) {
+  if (pendingConfirmation) return;
+  pendingConfirmation = { respond, focus: toolbar.querySelector('[data-combine]') };
+  confirmation.querySelector('#confirmation-message').textContent = message;
+  confirmation.querySelector('#confirmation-details').textContent = details;
+  confirmation.querySelector('.confirmation-buttons').replaceChildren(...buttons.map(({ value, label, primary }) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.confirmationChoice = value;
+    if (primary) button.classList.add('confirmation-primary');
+    button.textContent = label;
+    return button;
+  }));
+  confirmation.showModal();
+  positionConfirmation();
+  confirmation.querySelector('button').focus({ preventScroll: true });
+}
+
+function finishConfirmation(value) {
+  if (!pendingConfirmation) return;
+  const { respond, focus } = pendingConfirmation;
+  pendingConfirmation = null;
+  confirmation.close();
+  respond(value);
+  if (value === 'cancel') focus?.focus({ preventScroll: true });
+  else objects.get(selected)?.querySelector(':scope > .widget-target')?.focus({ preventScroll: true });
+}
+
+confirmation.addEventListener('click', event => {
+  const choice = event.target.closest('[data-confirmation-choice]');
+  if (choice) finishConfirmation(choice.dataset.confirmationChoice);
+});
+confirmation.addEventListener('cancel', event => {
+  event.preventDefault();
+  finishConfirmation('cancel');
+});
+confirmation.addEventListener('keydown', event => {
+  event.stopPropagation();
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    finishConfirmation('cancel');
+  } else if (event.key === 'Tab') {
+    const buttons = [...confirmation.querySelectorAll('button')];
+    const index = buttons.indexOf(document.activeElement);
+    event.preventDefault();
+    buttons[(index + (event.shiftKey ? -1 : 1) + buttons.length) % buttons.length].focus();
+  }
+});
+window.addEventListener('resize', positionConfirmation);
+window.addEventListener('scroll', positionConfirmation, true);
 
 function stackState(widget) {
   const type = widget?.dataset.widgetType;
@@ -1413,11 +1594,8 @@ function changeStackSetting(widget, group, value) {
   renderSelection();
 }
 
-function combineWidgets(type) {
-  if (!canCombine()) return;
-  const before = captureScene();
+function createLayoutContainer(type, children) {
   const space = blockSpace(block);
-  const children = [...selectedMany];
   const positions = children.map(widget => ({
     widget, rect: space.rect(widget), footprint: describeWidget(widget, space),
   }));
@@ -1464,7 +1642,91 @@ function combineWidgets(type) {
     layoutStack(container, true);
   }
   select(container.dataset.object);
-  recordChange(before);
+  return container;
+}
+
+// Replace only the roots involved in this transaction; other slide edits stay intact.
+function replaceCombinedRoots(scene, affected, reference, selection) {
+  const entries = scene.entries.filter(entry => !affected.has(entry.widget));
+  reference.entries.forEach((entry, index) => {
+    if (affected.has(entry.widget)) insertSceneEntry(entries, entry, reference.entries, index);
+  });
+  return sceneSnapshot(entries, selection);
+}
+
+function commitSharedCombination(type, children, global) {
+  const before = captureScene();
+  const source = activeSlide();
+  const previousLinks = children.map(widget => widgetLinks.get(widget)).filter(Boolean).map(link => ({
+    link, placement: link.placement, grouped: { state: 'grouped' },
+  }));
+  // Keep the original root snapshots before any child is reparented.
+  for (const { link } of previousLinks) {
+    const member = link.members.get(source.id);
+    member.layer = before.entries.findIndex(entry => entry.widget === member.widget);
+    member.saved = before.entries[member.layer];
+  }
+  const container = createLayoutContainer(type, children);
+  const affected = new Set([...children, container]);
+  for (const { link, grouped } of previousLinks) applyWidgetPlacement(link, grouped);
+  const parentLink = global ? createWidgetLink(container) : null;
+  const linked = { state: 'linked' };
+  const absent = { state: 'deleted' };
+  if (parentLink) applyWidgetPlacement(parentLink, linked);
+  const after = captureScene();
+  const restoreSource = reference => {
+    const scene = replaceCombinedRoots(captureScene(), affected, reference, reference.selected);
+    restoreScene(scene);
+    source.block.scene = captureScene();
+  };
+  const restoreParticipants = () => {
+    for (const { link, placement } of [...previousLinks].reverse()) applyWidgetPlacement(link, placement);
+    restoreSource(before);
+  };
+  addHistoryChange({ groupContainer: container, resetGrouping() {
+    discardGroupLinks(container);
+    restoreParticipants();
+  }, applyShared(undoing) {
+    if (undoing) {
+      if (parentLink) applyWidgetPlacement(parentLink, absent);
+      restoreParticipants();
+    } else {
+      for (const { link, grouped } of previousLinks) applyWidgetPlacement(link, grouped);
+      restoreSource(after);
+      if (parentLink) applyWidgetPlacement(parentLink, linked);
+    }
+  } });
+}
+
+function combineWidgets(type) {
+  if (!canCombine() || pendingConfirmation) return;
+  const children = [...selectedMany];
+  const globalCount = children.filter(widget => widgetLinks.has(widget)).length;
+  if (!globalCount) {
+    const before = captureScene();
+    const container = createLayoutContainer(type, children);
+    recordChange(before, undefined, { groupContainer: container });
+  } else if (globalCount === children.length) {
+    commitSharedCombination(type, children, true);
+  } else {
+    const slideId = presentation.activeId;
+    const ids = children.map(widget => widget.dataset.object);
+    openConfirmation({
+      message: 'На каких слайдах объединить виджеты?',
+      details: 'При\u00a0объединении на\u00a0текущем слайде глобальные виджеты исчезнут с\u00a0остальных',
+      buttons: [
+        { value: 'all', label: 'На всех', primary: true },
+        { value: 'current', label: 'На текущем' },
+        { value: 'cancel', label: 'Отмена' },
+      ],
+      respond(value) {
+        if (value === 'cancel' || slideId !== presentation.activeId) return;
+        const participants = ids.map(id => objects.get(id));
+        if (participants.some(widget => !widgets.includes(widget))) return;
+        commitSharedCombination(type, participants, value === 'all');
+      },
+    });
+  }
 }
 function renderMultipleSelection(dragging, magneticLines) {
   closeStyleChanges();
@@ -1526,7 +1788,14 @@ editor.addEventListener('click', (event) => {
     return;
   }
   if (event.target.closest('[data-reset-scene]')) {
-    resetScene();
+    toggleResetMenu(event.detail === 0);
+    return;
+  }
+  const resetChoice = event.target.closest('[data-reset-choice]')?.dataset.resetChoice;
+  if (resetChoice) {
+    closeResetMenu(resetChoice === 'cancel');
+    if (resetChoice === 'slide') resetScene();
+    else if (resetChoice === 'presentation') resetPresentation();
     return;
   }
   if (event.target.closest('[data-delete-widget]')) {
@@ -1847,6 +2116,11 @@ const arrowMoves = { ArrowLeft: ['x', -1], ArrowRight: ['x', 1], ArrowUp: ['y', 
 const shortcutKeys = { KeyC: 'c', KeyV: 'v', KeyZ: 'z' };
 
 document.addEventListener('keydown', (event) => {
+  if (!resetMenu.hidden && event.key === 'Escape') {
+    event.preventDefault();
+    closeResetMenu(true);
+    return;
+  }
   if (event.key === 'Escape' && (!widgetMenu.hidden || !combineMenu.hidden || !stackMenu.hidden)) {
     closeWidgetMenu(true);
     return;
@@ -2300,6 +2574,8 @@ slideMenu.innerHTML = [
 syncWidgetLayers();
 let nextSlideId = 1;
 const firstSlide = createSlide('Слайд 1', widgets);
+const firstSlideName = firstSlide.name;
+const pristineScene = firstSlide.block.initial;
 const presentation = { slides: [firstSlide], activeId: firstSlide.id, links: new Set() };
 const pages = { draft: null, menuId: null, pinned: false, pointer: false, keyboard: false, railOpen: false, dismissed: false };
 
@@ -2370,6 +2646,7 @@ function renderPages() {
   syncPagesPanel();
   renderNavigation();
   if ((selected || selectedMany.length) && !gesture) renderSelection();
+  syncHistoryButtons();
 }
 
 function nameEditor() {
