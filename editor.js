@@ -191,7 +191,7 @@ function textTools({ label }) {
     'data-text-style-informer aria-controls="text-style-changes" aria-expanded="false" hidden');
   return [
     back, `<div class="toolbar-style-anchor">${style}${informer}</div>`,
-    toolbarIcon('Редактировать', 'eac9'), clickAction, swatch('ink'),
+    toolbarIcon('Шрифт', 'e764'), swatch('ink'),
     toolbarAsset('Выравнивание', '090a264f52d3451c.svg'), settings, position, remove, more,
   ];
 }
@@ -207,7 +207,9 @@ const toolbars = {
     toolbarIcon('Свойства текста', 'e764'), toolbarAsset('Размер', 'a6619ed43e857675.svg'),
     clickAction, settings, remove, more],
   image: imageTools,
-  navigation: imageTools,
+  navigation: [back, swatch('ink'),
+    visualControl('Дополнительный текст', `<span>Дополнительный текст</span>${glyph('e9aa', 'small')}`, 'toolbar-style'),
+    toolbarIcon('Шрифт', 'e764'), settings, position, remove, more],
   'horizontal-stack': [back, ...stackTools, settings, position, remove, more],
   'vertical-stack': [back, ...stackTools, settings, position, remove, more],
   'layout-block': [back, settings, position, remove, more],
@@ -846,7 +848,7 @@ function resetPresentation() {
   slideMenu.hidden = true;
   editor.removeAttribute('data-pages-pinned');
   pagesPin.setAttribute('aria-pressed', 'false');
-  pagesPin.setAttribute('aria-label', 'Закрепить страницы');
+  pagesPin.setAttribute('aria-label', 'Закрепить слайды');
   pagesPin.innerHTML = glyph('ebfb', 'small');
   restoreScene(pristineScene, null);
   fitCanvas();
@@ -2558,7 +2560,7 @@ const slideMenu = pagesSidebar.querySelector('.slide-menu');
 const pagesHeading = pagesSidebar.querySelector('.pages-heading');
 pagesHeading.insertAdjacentHTML('beforeend', `
   ${control('Добавить слайд', glyph('eadd', 'small'), 'pages-add', 'data-slide-action="add"')}
-  ${control('Закрепить страницы', glyph('ebfb'), 'pages-pin', 'data-slide-action="pin" aria-pressed="false"')}`);
+  ${control('Закрепить слайды', glyph('ebfb'), 'pages-pin', 'data-slide-action="pin" aria-pressed="false"')}`);
 const pagesAdd = pagesHeading.querySelector('.pages-add');
 const pagesPin = pagesHeading.querySelector('.pages-pin');
 slideMenu.innerHTML = [
@@ -2835,7 +2837,7 @@ pagesSidebar.addEventListener('click', event => {
       finishDrag();
       editor.toggleAttribute('data-pages-pinned', pages.pinned);
       pagesPin.setAttribute('aria-pressed', String(pages.pinned));
-      pagesPin.setAttribute('aria-label', pages.pinned ? 'Открепить страницы' : 'Закрепить страницы');
+      pagesPin.setAttribute('aria-label', pages.pinned ? 'Открепить слайды' : 'Закрепить слайды');
       pagesPin.innerHTML = glyph(pages.pinned ? 'ebfa' : 'ebfb');
       fitCanvas();
       syncPagesPanel();

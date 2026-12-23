@@ -531,7 +531,9 @@ img { display: block; }
   color: var(--icon);
 }
 .selection-toolbar[data-owner='block'] { translate: none; padding: 1px; }
-.selection-toolbar:is([data-widget-type='image'], [data-widget-type='navigation']) { padding-inline: 1px; }
+.selection-toolbar[data-widget-type='image'] { padding-inline: 1px; }
+.selection-toolbar[data-widget-type='navigation'] { padding: 1px; }
+.selection-toolbar[data-widget-type='navigation'] .toolbar-style { width: 182px; }
 
 .toolbar-icon, .toolbar-style { height: 32px; border-radius: 12px; }
 .toolbar-icon { width: 32px; }
