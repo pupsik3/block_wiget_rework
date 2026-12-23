@@ -98,6 +98,9 @@ img { display: block; }
   overflow: clip;
   min-height: max(100dvh, calc(var(--editor-header-height) + 848px * var(--canvas-scale) + 8px));
 }
+@media (max-width: 1920px) {
+  .editor { --pages-panel-width: clamp(0px, 100% - 190px, 300px); }
+}
 .editor-header {
   position: relative;
   z-index: 5;
@@ -380,7 +383,7 @@ img { display: block; }
   transform-origin: top left;
   isolation: isolate;
   background: white;
-  border-radius: 8px;
+  border-radius: calc(8px / var(--canvas-scale));
 }
 .canvas-widgets {
   position: absolute;
