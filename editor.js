@@ -1,4 +1,4 @@
-import { blockSpace, snapPosition, snapResizeSize } from './magnets.js?v=presentation-6';
+import { alignmentGuides, anchors, blockSpace, gridAutoHeight, gridSize, preferGrid, snapCoordinate, snapGridCoordinate, snapPosition, snapResizeSize, GRID_STEP } from './magnets.js?v=adaptive-grid-1';
 import { anchoredResize, appliedAngle, bearingDelta, pointerBearing, rectCenter, rotationBounds, turnVector } from './rotation.js?v=presentation-6';
 
 const assets = './assets/';
@@ -70,6 +70,14 @@ const objects = new Map([...document.querySelectorAll('[data-object]')]
 const toolbar = document.querySelector('#selection-toolbar');
 const block = objects.get('block');
 const widgetContent = block.querySelector('.canvas-widgets');
+// Presentation-wide visual preferences are deliberately outside the scene/history.
+const magnetOptions = document.querySelector('#magnet-options');
+magnetOptions.addEventListener('change', event => {
+  const { name, value } = event.target;
+  if (name === 'magnet-width') editor.style.setProperty('--magnet-width', `${value}px`);
+  else if (name === 'magnet-color') editor.style.setProperty('--magnet-color', value);
+  else if (name === 'magnet-style') editor.dataset.magnetStyle = value;
+});
 let widgets = [...widgetContent.children];
 for (const widget of widgets) widget.dataset.widgetType ||= widget.dataset.object;
 
@@ -534,6 +542,33 @@ grid.setAttribute('aria-hidden', 'true');
 grid.hidden = true;
 widgetContent.append(grid);
 
+let renderedGridGeometry;
+function renderDragGrid(space = blockSpace(block)) {
+  if (renderedGridGeometry === space.gridLines) return;
+  renderedGridGeometry = space.gridLines;
+  grid.classList.toggle('edge-grid', Boolean(renderedGridGeometry));
+  grid.replaceChildren();
+  if (!renderedGridGeometry) return;
+  const fragment = document.createDocumentFragment();
+  for (const axis of ['x', 'y']) {
+    for (const { coordinate, isMajor } of renderedGridGeometry[axis]) {
+      const line = document.createElement('span');
+      line.className = `grid-line ${axis === 'x' ? 'vertical' : 'horizontal'}${isMajor ? ' major' : ''}`;
+      line.style.setProperty('--grid-position', `${coordinate}px`);
+      fragment.append(line);
+    }
+  }
+  grid.append(fragment);
+}
+
+const gridOptions = document.querySelector('#grid-options');
+gridOptions.addEventListener('change', event => {
+  if (event.target.name !== 'grid-mode') return;
+  if (gesture) finishDrag();
+  block.dataset.gridMode = event.target.value;
+  renderDragGrid();
+});
+
 const marks = document.createElement('div');
 marks.className = 'marks';
 marks.setAttribute('aria-hidden', 'true');
@@ -765,9 +800,8 @@ function runHistory(action) {
     const { counts, slideId, count } = change.paste;
     counts.set(slideId, count + (undoing ? 0 : 1));
   }
-  if (parentOf(selected) === 'block') {
-    renderSelection(exactWidgetGuides(objects.get(selected), blockSpace(block)));
-  }
+  // Magnetic guides are transient gesture feedback, not part of history.
+  renderSelection();
   syncHistoryButtons();
 }
 
@@ -1996,6 +2030,7 @@ function startDrag() {
   if (gesture.group) {
     for (const member of gesture.group) member.preview = createDragPreview(member.widget, member.origin);
     editor.classList.add('is-dragging');
+    renderDragGrid();
     grid.hidden = false;
     renderSelection();
     return;
@@ -2008,6 +2043,7 @@ function startDrag() {
   }
   gesture.preview = createDragPreview(widget, origin);
   editor.classList.add('is-dragging');
+  renderDragGrid();
   grid.hidden = false;
   renderSelection();
 }
@@ -2063,38 +2099,14 @@ function moveGroup(space, point) {
   });
   paintWidgetOutlines([...outlines, { rect: result.rect, outline: 'selected', angle: 0 }]);
   marks.innerHTML = spacingLines(group[0].widget, result.rect, space, { showLabels: true })
-    + magnetGuide('x', result.x, result.rect) + magnetGuide('y', result.y, result.rect);
+    + magnetGuide('x', result.x) + magnetGuide('y', result.y);
   hideLabelsThatDoNotFit();
   gesture.delta = delta;
 }
 
-function magnetGuide(axis, match, rect) {
-  if (!match) return '';
-  const vertical = axis === 'x';
-  const across = vertical ? 'y' : 'x';
-  const length = vertical ? 'height' : 'width';
-  const movingStart = rect[across];
-  const movingEnd = movingStart + rect[length];
-  const ranges = match.targets.flatMap((target) => {
-    const targetStart = target[across];
-    const targetEnd = targetStart + target[length];
-    const targetBaseline = !vertical && target.baselines.some(offset => Math.abs(target.y + offset - match.coordinate) < .001);
-    if (match.movingBaseline || targetBaseline) return [[Math.min(targetStart, movingStart), Math.max(targetEnd, movingEnd)]];
-    if (target.isBlock) return [[targetStart, movingStart], [movingEnd, targetEnd]];
-    if (targetEnd <= movingStart) return [[targetStart, movingStart]];
-    if (targetEnd > movingEnd) return [[movingEnd, targetEnd]];
-    return [[targetStart, targetEnd]];
-  }).filter(([start, end]) => end > start).sort(([a], [b]) => a - b);
-
-  const merged = [];
-  for (const [start, end] of ranges) {
-    const last = merged.at(-1);
-    if (last && start <= last[1]) last[1] = Math.max(last[1], end);
-    else merged.push([start, end]);
-  }
-
-  return merged.map(([start, end]) =>
-    `<span class="magnet-guide ${vertical ? 'vertical' : 'horizontal'}" style="--position:${match.coordinate}px;--start:${start}px;--length:${end - start}px"></span>`
+function magnetGuide(axis, ranges) {
+  return ranges.map(({ coordinate, start, end }) =>
+    `<span class="magnet-guide ${axis === 'x' ? 'vertical' : 'horizontal'}" style="--position:${coordinate}px;--start:${start}px;--length:${end - start}px"></span>`
   ).join('');
 }
 
@@ -2105,19 +2117,24 @@ function describeWidget(element, space) {
 }
 
 function exactSpatialMatches(rect, targets, space, distance = 0) {
-  return snapPosition(rect, rect, targets, space, { distance });
+  return alignmentGuides(rect, targets, space, distance);
 }
 
 function exactWidgetGuides(widget, space, rect = describeWidget(widget, space)) {
   const targets = widgets.filter(other => other !== widget).map(other => describeWidget(other, space));
   const exact = exactSpatialMatches(rect, targets, space);
-  return magnetGuide('x', exact.x, rect) + magnetGuide('y', exact.y, rect);
+  return magnetGuide('x', exact.x) + magnetGuide('y', exact.y);
 }
 
 const arrowMoves = { ArrowLeft: ['x', -1], ArrowRight: ['x', 1], ArrowUp: ['y', -1], ArrowDown: ['y', 1] };
 const shortcutKeys = { KeyC: 'c', KeyV: 'v', KeyZ: 'z' };
 
 document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && gesture) {
+    event.preventDefault();
+    finishDrag();
+    return;
+  }
   if (!resetMenu.hidden && event.key === 'Escape') {
     event.preventDefault();
     closeResetMenu(true);
@@ -2165,7 +2182,7 @@ document.addEventListener('keydown', (event) => {
     const rect = multipleBounds(space);
     const targets = widgets.filter(widget => !selectedMany.includes(widget)).map(widget => describeWidget(widget, space));
     const exact = exactSpatialMatches(rect, targets, space);
-    renderSelection(magnetGuide('x', exact.x, rect) + magnetGuide('y', exact.y, rect));
+    renderSelection(magnetGuide('x', exact.x) + magnetGuide('y', exact.y));
     return;
   }
   if (parentOf(selected) !== 'block') return;
@@ -2174,15 +2191,13 @@ document.addEventListener('keydown', (event) => {
 
   event.preventDefault();
   const space = blockSpace(block);
-  const moving = describeWidget(widget, space);
   const modelRect = space.rect(widget);
   const [axis, direction] = arrowMoves[event.key];
   const before = captureScene();
-  const rect = { ...moving, [axis]: moving[axis] + direction };
   modelRect[axis] += direction;
   setWidgetPosition(widget.style, modelRect);
   recordWidgetChange(widget, before);
-  renderSelection(exactWidgetGuides(widget, space, rect));
+  renderSelection(exactWidgetGuides(widget, space));
 });
 
 document.addEventListener('keyup', (event) => {
@@ -2203,7 +2218,7 @@ function moveDrag(space, point) {
   preview.style.translate = `${delta.x}px ${delta.y}px`;
   paintWidgetOutlines([{ rect: previewRect, outline: 'selected', angle: widgetAngle(widget), shared: widgetLinks.has(widget) }]);
   marks.innerHTML = spacingLines(widget, rect, space, { showLabels: true })
-    + magnetGuide('x', result.x, rect) + magnetGuide('y', result.y, rect);
+    + magnetGuide('x', result.x) + magnetGuide('y', result.y);
   hideLabelsThatDoNotFit();
   gesture.result = previewRect;
 }
@@ -2218,17 +2233,6 @@ function resizeAnchor(start, size, direction) {
   return { position: start + size * fraction, fraction };
 }
 
-function renderedResizeMatch(axis, rect, limits, targets, space) {
-  if (!limits.direction) return null;
-  const { direction, fixed } = limits;
-  const size = axis === 'x' ? rect.width : rect.height;
-  const edge = rect[axis] + (direction > 0 ? size : 0);
-  // CSS layout can quantize fractional pixel coordinates.
-  const tolerance = .04;
-  const actual = snapResizeSize(axis, (edge - fixed) * direction, limits, targets, space, tolerance);
-  return actual.distance <= tolerance ? actual.match : null;
-}
-
 function applyResizeFrame(widget, rect, text, fontSize, height) {
   const properties = { width: `${rect.width}px`, height };
   for (const [key, value] of Object.entries(text?.metrics ?? {})) {
@@ -2241,31 +2245,63 @@ function applyResizeFrame(widget, rect, text, fontSize, height) {
   widget.style.top = `${rect.y}px`;
 }
 
-function snapRotatedFrame(rect, resize, axes, targets, space, minSize) {
+function snapRotatedFrame(rect, resize, axes, targets, space, minSize, options = {}) {
   const { origin, angle } = resize;
   const widthDelta = rect.width - origin.width;
   const heightDelta = rect.height - origin.height;
   const travel = Math.max(Math.abs(widthDelta), Math.abs(heightDelta));
-  if (travel < .01) return rect;
+  if (travel < .01 && !options.frameAt) return null;
   const step = { width: widthDelta / travel, height: heightDelta / travel };
   const footprint = rotationBounds(rect, angle);
-  const frameAt = (offset) => anchoredResize(origin, rect.width + step.width * offset, rect.height + step.height * offset, ...axes, angle);
+  const frameAt = options.frameAt ?? ((offset) => anchoredResize(origin, rect.width + step.width * offset, rect.height + step.height * offset, ...axes, angle));
   const probe = rotationBounds(frameAt(1), angle);
   let best;
-  for (const [axis, extent] of [['x', 'width'], ['y', 'height']]) {
-    for (const portion of [0, .5, 1]) {
-      const coordinate = footprint[axis] + footprint[extent] * portion;
-      const speed = probe[axis] + probe[extent] * portion - coordinate;
+  for (const axis of ['x', 'y']) {
+    for (const [index, point] of anchors(axis, footprint).entries()) {
+      const coordinate = footprint[axis] + point.offset;
+      const speed = probe[axis] + anchors(axis, probe)[index].offset - coordinate;
       if (Math.abs(speed) < .001) continue;
-      const limits = { fixed: 0, direction: 1, min: -Infinity };
-      const snap = snapResizeSize(axis, coordinate, limits, targets, space);
-      if (!snap.match || (best && snap.distance >= best.distance)) continue;
-      const candidate = frameAt((snap.size - coordinate) / speed);
-      if (candidate.width < minSize.width || candidate.height < minSize.height) continue;
-      best = { rect: candidate, distance: snap.distance };
+      const accept = value => {
+        const offset = (value - coordinate) / speed;
+        // A nearly stationary rotated anchor must not cause a large resize.
+        if (options.gridOnly && Math.abs(offset) > GRID_STEP) return false;
+        const candidate = frameAt(offset);
+        return candidate.width >= minSize.width && candidate.height >= minSize.height
+          && (!options.accept || options.accept(candidate));
+      };
+      const snap = options.gridOnly
+        ? snapGridCoordinate(axis, coordinate, space, { accept })
+        : snapCoordinate(axis, coordinate, point.kind, targets, space, { accept });
+      if (!snap || (best && (options.gridOnly ? !preferGrid(snap, best.snap) : snap.distance >= best.distance))) continue;
+      const candidate = frameAt((snap.coordinate - coordinate) / speed);
+      best = { rect: candidate, distance: snap.distance, snap };
     }
   }
-  return best?.rect ?? rect;
+  return best?.rect ?? null;
+}
+
+// A proportional gesture chooses only one axis: an object magnet always wins
+// over a grid candidate, and the other dimension follows the original ratio.
+function chooseResizeSnap(x, y) {
+  if (!x) return y ? 'y' : null;
+  if (!y) return 'x';
+  if (Boolean(x.match) !== Boolean(y.match)) return x.match ? 'x' : 'y';
+  if (!x.match && !y.match && ('gridMatch' in x || 'gridMatch' in y)) {
+    if (Boolean(x.gridMatch) !== Boolean(y.gridMatch)) return x.gridMatch ? 'x' : 'y';
+    if (x.gridMatch && y.gridMatch) return preferGrid(y.gridMatch, x.gridMatch) ? 'y' : 'x';
+  }
+  return x.distance <= y.distance ? 'x' : 'y';
+}
+
+function gridResizeDimensions(width, height, origin, axes, minSize, proportional) {
+  const [horizontal, vertical] = axes;
+  const w = horizontal ? gridSize(width, minSize.width) : width;
+  const h = vertical ? gridSize(height, minSize.height) : height;
+  if (!proportional) return { width: w, height: h };
+  const axis = chooseResizeSnap(horizontal && { distance: Math.abs(w - width) },
+    vertical && { distance: Math.abs(h - height) });
+  const factor = axis === 'x' ? w / origin.width : h / origin.height;
+  return { width: origin.width * factor, height: origin.height * factor };
 }
 
 function moveRotatedResize(space, cursor, event) {
@@ -2301,14 +2337,30 @@ function moveRotatedResize(space, cursor, event) {
   const targets = widgets.filter(other => other !== widget).map(other => describeWidget(other, space));
   const free = frame(width, height);
   let next = snapRotatedFrame(free, resize, axes, targets, space, minSize);
-  if (autoHeight) next = frame(next.width, measureHeight(next));
+  if (!next && space.gridLines) {
+    if (autoHeight) {
+      // Text keeps its natural wrap (rounded upwards) while a changing
+      // external anchor follows a visible grid line, if both are possible.
+      const safeHeight = gridSize(height, minSize.height, true);
+      const base = frame(width, safeHeight);
+      next = snapRotatedFrame(base, resize, axes, targets, space, minSize, {
+        gridOnly: true,
+        frameAt: offset => frame(width + offset, safeHeight),
+        accept: candidate => gridSize(measureHeight(candidate), minSize.height, true) === safeHeight,
+      }) ?? base;
+    } else {
+      next = snapRotatedFrame(free, resize, axes, targets, space, minSize, { gridOnly: true }) ?? free;
+    }
+  }
+  if (!next) {
+    const dimensions = gridResizeDimensions(width, height, origin, axes, minSize, proportional);
+    next = frame(dimensions.width, dimensions.height);
+  }
+  if (autoHeight) next = frame(next.width, gridSize(measureHeight(next), minSize.height, true));
   let fontSize = initialFont;
   if (scalingText) {
     const scaledFont = initialFont * next.width / origin.width;
     fontSize = Math.max(1, Math.round(scaledFont));
-    if (next === free) {
-      next = frame(origin.width * fontSize / initialFont, origin.height * fontSize / initialFont);
-    }
   }
   const changed = Math.abs(next.width - origin.width) >= .01 || Math.abs(next.height - origin.height) >= .01;
   if (!changed) {
@@ -2317,7 +2369,7 @@ function moveRotatedResize(space, cursor, event) {
     applyResizeFrame(widget, next, text, fontSize, `${next.height}px`);
   }
   const rect = space.rect(widget);
-  const footprint = { ...rotationBounds(rect, angle), baselines: [] };
+  const footprint = describeWidget(widget, space);
   const matches = exactSpatialMatches(footprint, targets, space, .04);
   paintResizeFeedback(widget, rect, footprint, space, matches.x, matches.y);
 }
@@ -2325,7 +2377,7 @@ function moveRotatedResize(space, cursor, event) {
 function paintResizeFeedback(widget, rect, footprint, space, xMatch, yMatch) {
   paintWidgetOutlines([{ rect, outline: 'resize', angle: widgetAngle(widget), shared: widgetLinks.has(widget) }]);
   marks.innerHTML = spacingLines(widget, footprint, space, { showLabels: true })
-    + magnetGuide('x', xMatch, footprint) + magnetGuide('y', yMatch, footprint);
+    + magnetGuide('x', xMatch) + magnetGuide('y', yMatch);
   hideLabelsThatDoNotFit();
 }
 
@@ -2363,8 +2415,8 @@ function moveResize(space, cursor, event) {
   const snapX = horizontal && width > 0 && snapResizeSize('x', width, horizontalLimits, targets, space);
   const snapY = vertical && height > 0 && snapResizeSize('y', height, verticalLimits, targets, space);
   if (proportional) {
-    const alignX = snapX?.match && (!snapY?.match || snapX.distance <= snapY.distance);
-    const snappedFactor = alignX ? snapX.size / origin.width : snapY?.match ? snapY.size / origin.height : null;
+    const axis = chooseResizeSnap(snapX, snapY);
+    const snappedFactor = axis === 'x' ? snapX.size / origin.width : axis === 'y' ? snapY.size / origin.height : null;
     if (snappedFactor !== null) factor = snappedFactor;
     if (scalingText) {
       fontSize = Math.max(1, Math.round(initialFont * factor));
@@ -2375,8 +2427,8 @@ function moveResize(space, cursor, event) {
     width = origin.width * factor;
     height = origin.height * factor;
   } else {
-    if (snapX?.match) width = snapX.size;
-    if (snapY?.match) height = snapY.size;
+    if (snapX) width = snapX.size;
+    if (snapY) height = snapY.size;
   }
   if (width > 0 && height > 0) {
     if (Math.abs(width - origin.width) < .01 && Math.abs(height - origin.height) < .01) {
@@ -2386,15 +2438,21 @@ function moveResize(space, cursor, event) {
       const next = { x: x.position - width * x.fraction, y: y.position - height * y.fraction, width };
       const renderedHeight = text && !scalingText && horizontal && !vertical ? 'auto' : `${height}px`;
       applyResizeFrame(widget, next, text, fontSize, renderedHeight);
+      if (renderedHeight === 'auto') {
+        // Keep the text's natural wrap; only add space below, never clip a row.
+        widget.style.setProperty('--resize-height', `${gridAutoHeight(next.y, space.rect(widget).height, minHeight, space)}px`);
+      }
       const rendered = space.rect(widget);
       if (rendered.width && rendered.height) visibleRect = rendered;
       else restoreResize(widget, previous);
     }
   }
   const rect = visibleRect ?? space.rect(widget);
-  const xMatch = renderedResizeMatch('x', rect, horizontalLimits, targets, space);
-  const yMatch = renderedResizeMatch('y', rect, verticalLimits, targets, space);
-  paintResizeFeedback(widget, rect, rect, space, xMatch, yMatch);
+  // Only actual compatible matches on the rendered frame get feedback (CSS
+  // can quantize fractional pixels). Grid snaps themselves never draw magnets.
+  const footprint = describeWidget(widget, space);
+  const matches = exactSpatialMatches(footprint, targets, space, .04);
+  paintResizeFeedback(widget, rect, footprint, space, matches.x, matches.y);
 }
 
 document.addEventListener('pointermove', (event) => {
@@ -2418,6 +2476,7 @@ document.addEventListener('pointermove', (event) => {
     startDrag();
   }
   if (!block.hasPointerCapture(event.pointerId)) block.setPointerCapture(event.pointerId);
+  if (!grid.hidden) renderDragGrid(space);
   if (gesture.marquee) moveMarquee(space, point);
   else if (gesture.group) moveGroup(space, point);
   else if (gesture.resize) moveResize(space, point, event);
@@ -2724,6 +2783,10 @@ function blankSlideWidgets() {
     widget.style.top = `${(type === 'heading' ? 40 : 111) + verticalOffset}px`;
     const content = document.createElement(type === 'heading' ? 'h1' : 'ul');
     content.dataset.placeholder = type === 'heading' ? 'Заголовок 1' : 'Введите текст';
+    const probe = document.createElement('span');
+    probe.className = 'baseline-probe';
+    probe.setAttribute('aria-hidden', 'true');
+    content.append(probe, document.createTextNode(content.dataset.placeholder));
     widget.append(content);
     widget.insertAdjacentHTML('beforeend', `<button type="button" class="widget-target" aria-label="Выбрать ${labels[type]}" aria-pressed="false"></button>`);
     return widget;
@@ -2902,5 +2965,6 @@ new ResizeObserver(() => {
   fitCanvas();
   positionSlideMenu();
 }).observe(canvasArea);
+new ResizeObserver(() => renderDragGrid()).observe(block);
 renderPages();
 renderSelection();
