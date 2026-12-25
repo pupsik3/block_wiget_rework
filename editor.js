@@ -1,4 +1,4 @@
-import { alignmentGuides, anchors, blockSpace, gridSize, snapCoordinate, snapPosition, snapResizeSize } from './magnets.js?v=confirmed-grid-2';
+import { GRID_STEP, alignmentGuides, anchors, blockSpace, gridSize, snapCoordinate, snapPosition, snapResizeSize } from './magnets.js?v=confirmed-grid-2';
 import { anchoredResize, appliedAngle, bearingDelta, pointerBearing, rectCenter, rotationBounds, turnVector } from './rotation.js?v=presentation-6';
 
 const assets = './assets/';
@@ -2089,7 +2089,7 @@ function exactWidgetGuides(widget, space, rect = describeWidget(widget, space)) 
   return magnetGuide('x', exact.x) + magnetGuide('y', exact.y);
 }
 
-const arrowMoves = { ArrowLeft: ['x', -1], ArrowRight: ['x', 1], ArrowUp: ['y', -1], ArrowDown: ['y', 1] };
+const arrowMoves = { ArrowLeft: ['x', -GRID_STEP], ArrowRight: ['x', GRID_STEP], ArrowUp: ['y', -GRID_STEP], ArrowDown: ['y', GRID_STEP] };
 const shortcutKeys = { KeyC: 'c', KeyV: 'v', KeyZ: 'z' };
 
 document.addEventListener('keydown', (event) => {
