@@ -2266,7 +2266,7 @@ function moveRotatedResize(space, cursor, event) {
   const move = turnVector(cursor.x - point.x, cursor.y - point.y, -angle);
   const dx = move.x * horizontal;
   const dy = move.y * vertical;
-  const scalingText = text && horizontal && vertical && (event.ctrlKey || event.metaKey);
+  const scalingText = Boolean(text && (event.ctrlKey || event.metaKey));
   const proportional = widget.dataset.widgetType === 'image' || scalingText;
   const initialFont = text?.metrics['font-size'];
   const minFactor = scalingText ? 1 / initialFont : 0;
@@ -2282,7 +2282,7 @@ function moveRotatedResize(space, cursor, event) {
     height = origin.height * factor;
   }
   const frame = (w, h) => anchoredResize(origin, w, h, ...axes, angle);
-  const autoHeight = text && horizontal && !vertical && Math.abs(width - origin.width) >= .01;
+  const autoHeight = text && !scalingText && horizontal && !vertical && Math.abs(width - origin.width) >= .01;
   const measureHeight = (rect) => {
     applyResizeFrame(widget, rect, text, initialFont, 'auto');
     return space.rect(widget).height;
@@ -2332,7 +2332,7 @@ function moveResize(space, cursor, event) {
   const dy = (cursor.y - point.y) * vertical;
   const x = resizeAnchor(origin.x, origin.width, horizontal);
   const y = resizeAnchor(origin.y, origin.height, vertical);
-  const scalingText = Boolean(text && horizontal && vertical && (event.ctrlKey || event.metaKey));
+  const scalingText = Boolean(text && (event.ctrlKey || event.metaKey));
   const proportional = widget.dataset.widgetType === 'image' || scalingText;
   const initialFont = text?.metrics['font-size'];
   const minFactor = scalingText ? 1 / initialFont : 0;
