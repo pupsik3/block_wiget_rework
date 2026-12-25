@@ -1,4 +1,4 @@
-import { alignmentGuides, anchors, blockSpace, gridAutoHeight, gridSize, preferGrid, snapCoordinate, snapGridCoordinate, snapPosition, snapResizeSize, GRID_STEP } from './magnets.js?v=adaptive-grid-1';
+import { alignmentGuides, anchors, blockSpace, gridSize, snapCoordinate, snapPosition, snapResizeSize } from './magnets.js?v=confirmed-grid-1';
 import { anchoredResize, appliedAngle, bearingDelta, pointerBearing, rectCenter, rotationBounds, turnVector } from './rotation.js?v=presentation-6';
 
 const assets = './assets/';
@@ -70,14 +70,6 @@ const objects = new Map([...document.querySelectorAll('[data-object]')]
 const toolbar = document.querySelector('#selection-toolbar');
 const block = objects.get('block');
 const widgetContent = block.querySelector('.canvas-widgets');
-// Presentation-wide visual preferences are deliberately outside the scene/history.
-const magnetOptions = document.querySelector('#magnet-options');
-magnetOptions.addEventListener('change', event => {
-  const { name, value } = event.target;
-  if (name === 'magnet-width') editor.style.setProperty('--magnet-width', `${value}px`);
-  else if (name === 'magnet-color') editor.style.setProperty('--magnet-color', value);
-  else if (name === 'magnet-style') editor.dataset.magnetStyle = value;
-});
 let widgets = [...widgetContent.children];
 for (const widget of widgets) widget.dataset.widgetType ||= widget.dataset.object;
 
@@ -541,33 +533,6 @@ grid.className = 'drag-grid';
 grid.setAttribute('aria-hidden', 'true');
 grid.hidden = true;
 widgetContent.append(grid);
-
-let renderedGridGeometry;
-function renderDragGrid(space = blockSpace(block)) {
-  if (renderedGridGeometry === space.gridLines) return;
-  renderedGridGeometry = space.gridLines;
-  grid.classList.toggle('edge-grid', Boolean(renderedGridGeometry));
-  grid.replaceChildren();
-  if (!renderedGridGeometry) return;
-  const fragment = document.createDocumentFragment();
-  for (const axis of ['x', 'y']) {
-    for (const { coordinate, isMajor } of renderedGridGeometry[axis]) {
-      const line = document.createElement('span');
-      line.className = `grid-line ${axis === 'x' ? 'vertical' : 'horizontal'}${isMajor ? ' major' : ''}`;
-      line.style.setProperty('--grid-position', `${coordinate}px`);
-      fragment.append(line);
-    }
-  }
-  grid.append(fragment);
-}
-
-const gridOptions = document.querySelector('#grid-options');
-gridOptions.addEventListener('change', event => {
-  if (event.target.name !== 'grid-mode') return;
-  if (gesture) finishDrag();
-  block.dataset.gridMode = event.target.value;
-  renderDragGrid();
-});
 
 const marks = document.createElement('div');
 marks.className = 'marks';
@@ -2030,7 +1995,6 @@ function startDrag() {
   if (gesture.group) {
     for (const member of gesture.group) member.preview = createDragPreview(member.widget, member.origin);
     editor.classList.add('is-dragging');
-    renderDragGrid();
     grid.hidden = false;
     renderSelection();
     return;
@@ -2043,7 +2007,6 @@ function startDrag() {
   }
   gesture.preview = createDragPreview(widget, origin);
   editor.classList.add('is-dragging');
-  renderDragGrid();
   grid.hidden = false;
   renderSelection();
 }
@@ -2245,15 +2208,15 @@ function applyResizeFrame(widget, rect, text, fontSize, height) {
   widget.style.top = `${rect.y}px`;
 }
 
-function snapRotatedFrame(rect, resize, axes, targets, space, minSize, options = {}) {
+function snapRotatedFrame(rect, resize, axes, targets, space, minSize) {
   const { origin, angle } = resize;
   const widthDelta = rect.width - origin.width;
   const heightDelta = rect.height - origin.height;
   const travel = Math.max(Math.abs(widthDelta), Math.abs(heightDelta));
-  if (travel < .01 && !options.frameAt) return null;
+  if (travel < .01) return null;
   const step = { width: widthDelta / travel, height: heightDelta / travel };
   const footprint = rotationBounds(rect, angle);
-  const frameAt = options.frameAt ?? ((offset) => anchoredResize(origin, rect.width + step.width * offset, rect.height + step.height * offset, ...axes, angle));
+  const frameAt = (offset) => anchoredResize(origin, rect.width + step.width * offset, rect.height + step.height * offset, ...axes, angle);
   const probe = rotationBounds(frameAt(1), angle);
   let best;
   for (const axis of ['x', 'y']) {
@@ -2261,20 +2224,15 @@ function snapRotatedFrame(rect, resize, axes, targets, space, minSize, options =
       const coordinate = footprint[axis] + point.offset;
       const speed = probe[axis] + anchors(axis, probe)[index].offset - coordinate;
       if (Math.abs(speed) < .001) continue;
-      const accept = value => {
-        const offset = (value - coordinate) / speed;
-        // A nearly stationary rotated anchor must not cause a large resize.
-        if (options.gridOnly && Math.abs(offset) > GRID_STEP) return false;
-        const candidate = frameAt(offset);
-        return candidate.width >= minSize.width && candidate.height >= minSize.height
-          && (!options.accept || options.accept(candidate));
-      };
-      const snap = options.gridOnly
-        ? snapGridCoordinate(axis, coordinate, space, { accept })
-        : snapCoordinate(axis, coordinate, point.kind, targets, space, { accept });
-      if (!snap || (best && (options.gridOnly ? !preferGrid(snap, best.snap) : snap.distance >= best.distance))) continue;
+      const snap = snapCoordinate(axis, coordinate, point.kind, targets, space, {
+        accept: value => {
+          const candidate = frameAt((value - coordinate) / speed);
+          return candidate.width >= minSize.width && candidate.height >= minSize.height;
+        },
+      });
+      if (!snap || (best && snap.distance >= best.distance)) continue;
       const candidate = frameAt((snap.coordinate - coordinate) / speed);
-      best = { rect: candidate, distance: snap.distance, snap };
+      best = { rect: candidate, distance: snap.distance };
     }
   }
   return best?.rect ?? null;
@@ -2286,10 +2244,6 @@ function chooseResizeSnap(x, y) {
   if (!x) return y ? 'y' : null;
   if (!y) return 'x';
   if (Boolean(x.match) !== Boolean(y.match)) return x.match ? 'x' : 'y';
-  if (!x.match && !y.match && ('gridMatch' in x || 'gridMatch' in y)) {
-    if (Boolean(x.gridMatch) !== Boolean(y.gridMatch)) return x.gridMatch ? 'x' : 'y';
-    if (x.gridMatch && y.gridMatch) return preferGrid(y.gridMatch, x.gridMatch) ? 'y' : 'x';
-  }
   return x.distance <= y.distance ? 'x' : 'y';
 }
 
@@ -2337,21 +2291,6 @@ function moveRotatedResize(space, cursor, event) {
   const targets = widgets.filter(other => other !== widget).map(other => describeWidget(other, space));
   const free = frame(width, height);
   let next = snapRotatedFrame(free, resize, axes, targets, space, minSize);
-  if (!next && space.gridLines) {
-    if (autoHeight) {
-      // Text keeps its natural wrap (rounded upwards) while a changing
-      // external anchor follows a visible grid line, if both are possible.
-      const safeHeight = gridSize(height, minSize.height, true);
-      const base = frame(width, safeHeight);
-      next = snapRotatedFrame(base, resize, axes, targets, space, minSize, {
-        gridOnly: true,
-        frameAt: offset => frame(width + offset, safeHeight),
-        accept: candidate => gridSize(measureHeight(candidate), minSize.height, true) === safeHeight,
-      }) ?? base;
-    } else {
-      next = snapRotatedFrame(free, resize, axes, targets, space, minSize, { gridOnly: true }) ?? free;
-    }
-  }
   if (!next) {
     const dimensions = gridResizeDimensions(width, height, origin, axes, minSize, proportional);
     next = frame(dimensions.width, dimensions.height);
@@ -2440,7 +2379,7 @@ function moveResize(space, cursor, event) {
       applyResizeFrame(widget, next, text, fontSize, renderedHeight);
       if (renderedHeight === 'auto') {
         // Keep the text's natural wrap; only add space below, never clip a row.
-        widget.style.setProperty('--resize-height', `${gridAutoHeight(next.y, space.rect(widget).height, minHeight, space)}px`);
+        widget.style.setProperty('--resize-height', `${gridSize(space.rect(widget).height, minHeight, true)}px`);
       }
       const rendered = space.rect(widget);
       if (rendered.width && rendered.height) visibleRect = rendered;
@@ -2476,7 +2415,6 @@ document.addEventListener('pointermove', (event) => {
     startDrag();
   }
   if (!block.hasPointerCapture(event.pointerId)) block.setPointerCapture(event.pointerId);
-  if (!grid.hidden) renderDragGrid(space);
   if (gesture.marquee) moveMarquee(space, point);
   else if (gesture.group) moveGroup(space, point);
   else if (gesture.resize) moveResize(space, point, event);
@@ -2965,6 +2903,5 @@ new ResizeObserver(() => {
   fitCanvas();
   positionSlideMenu();
 }).observe(canvasArea);
-new ResizeObserver(() => renderDragGrid()).observe(block);
 renderPages();
 renderSelection();

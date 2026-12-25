@@ -2,55 +2,19 @@ export const SNAP_DISTANCE = 5;
 export const GRID_STEP = 10;
 const MAJOR_GRID_STEP = 40;
 const MAJOR_GRID_BIAS = 2;
-const GRID_LINE_WIDTH = 1;
 
 const EPSILON = 0.0001;
 
-// Build full 10/40 px intervals from both borders, sharing only the middle.
-// If the last small interval would exceed 10 px, divide it in half.
-export function edgeGridAxis(length) {
-  if (!Number.isFinite(length) || length <= 0) return [];
-  const left = [];
-  for (let coordinate = 0; coordinate <= length / 2 + EPSILON; coordinate += GRID_STEP) {
-    left.push({ coordinate, isMajor: coordinate % MAJOR_GRID_STEP === 0 });
-  }
-  const right = left.map(({ coordinate, isMajor }) => ({ coordinate: length - coordinate, isMajor })).reverse();
-  const last = left.at(-1);
-  const first = right[0];
-  // Fractional layout dimensions can leave two central strokes overlapping
-  // visually. Merge them symmetrically into one shared snap/render coordinate.
-  if (Math.abs(first.coordinate - last.coordinate) <= GRID_LINE_WIDTH + EPSILON && left.length > 1) {
-    left[left.length - 1] = { coordinate: length / 2, isMajor: last.isMajor || first.isMajor };
-    right.shift();
-  } else if (first.coordinate - last.coordinate > GRID_STEP + EPSILON) {
-    left.push({ coordinate: length / 2, isMajor: false });
-  }
-  return [...left, ...right];
-}
-
-let cachedEdgeGrid;
-export function edgeGridGeometry(width, height) {
-  if (cachedEdgeGrid?.width !== width || cachedEdgeGrid?.height !== height) {
-    cachedEdgeGrid = { width, height, x: edgeGridAxis(width), y: edgeGridAxis(height) };
-  }
-  return cachedEdgeGrid;
-}
-
 export function blockSpace(block) {
   const bounds = block.getBoundingClientRect();
-  const adaptive = block.dataset.gridMode === 'edges';
-  // Use the unscaled layout dimensions, including fractional CSS pixels in
-  // the experimental mode. Keep the existing mode's measurements unchanged.
-  const style = adaptive ? getComputedStyle(block) : null;
-  const width = adaptive ? parseFloat(style.width) || block.clientWidth : block.clientWidth;
-  const height = adaptive ? parseFloat(style.height) || block.clientHeight : block.clientHeight;
+  const width = block.clientWidth;
+  const height = block.clientHeight;
   const scaleX = bounds.width / width;
   const scaleY = bounds.height / height;
 
   return {
     width,
     height,
-    gridLines: adaptive ? edgeGridGeometry(width, height) : null,
     point: (clientX, clientY) => ({
       x: (clientX - bounds.left) / scaleX,
       y: (clientY - bounds.top) / scaleY,
@@ -145,7 +109,7 @@ function nearestGridLine(value, min = -Infinity) {
   return preferGrid(candidates[1], candidates[0]) ? candidates[1] : candidates[0];
 }
 
-export function preferGrid(candidate, existing) {
+function preferGrid(candidate, existing) {
   if (!existing) return true;
   const difference = candidate.score - existing.score;
   if (Math.abs(difference) > EPSILON) return difference < 0;
@@ -153,20 +117,7 @@ export function preferGrid(candidate, existing) {
   return candidate.coordinate < existing.coordinate;
 }
 
-// Adaptive snapping uses the same finite coordinates that are drawn. A major
-// line has the existing 2 px preference when competing with a minor line.
-export function snapGridCoordinate(axis, value, bounds, { accept = () => true } = {}) {
-  let best;
-  for (const { coordinate, isMajor } of bounds.gridLines?.[axis] ?? []) {
-    const distance = Math.abs(coordinate - value);
-    if (distance > SNAP_DISTANCE + (isMajor ? MAJOR_GRID_BIAS / 2 : 0) + EPSILON || !accept(coordinate)) continue;
-    const candidate = { coordinate, isMajor, distance, score: distance - (isMajor ? MAJOR_GRID_BIAS : 0) };
-    if (preferGrid(candidate, best)) best = candidate;
-  }
-  return best;
-}
-
-function snapAxis(axis, proposed, moving, targets, distance, grid, bounds) {
+function snapAxis(axis, proposed, moving, targets, distance, grid) {
   const points = targetPoints(axis, targets);
   const movingPoints = anchors(axis, moving);
   let best;
@@ -181,10 +132,7 @@ function snapAxis(axis, proposed, moving, targets, distance, grid, bounds) {
 
   // On each free axis align one point, with a slight preference for major lines.
   for (const point of movingPoints) {
-    const candidate = bounds.gridLines
-      ? snapGridCoordinate(axis, proposed + point.offset, bounds)
-      : nearestGridLine(proposed + point.offset);
-    if (!candidate) continue;
+    const candidate = nearestGridLine(proposed + point.offset);
     const option = { ...candidate, position: candidate.coordinate - point.offset };
     if (preferGrid(option, best)) best = option;
   }
@@ -228,25 +176,14 @@ export function alignmentGuides(rect, widgets, bounds, tolerance = 0) {
 export function snapPosition(proposed, moving, widgets, bounds, { distance = SNAP_DISTANCE, grid = true } = {}) {
   const targets = alignmentTargets(widgets, bounds);
   const rect = { ...moving,
-    x: snapAxis('x', proposed.x, moving, targets, distance, grid, bounds),
-    y: snapAxis('y', proposed.y, moving, targets, distance, grid, bounds) };
+    x: snapAxis('x', proposed.x, moving, targets, distance, grid),
+    y: snapAxis('y', proposed.y, moving, targets, distance, grid) };
   return { rect, ...alignmentGuides(rect, widgets, bounds) };
 }
 
 export function gridSize(size, min = 0, roundUp = false) {
   if (roundUp) return Math.max(1, Math.ceil(min / GRID_STEP), Math.ceil(size / GRID_STEP - EPSILON)) * GRID_STEP;
   return nearestGridLine(size, Math.max(GRID_STEP, min)).coordinate;
-}
-
-// Horizontal text resize still rounds upwards, leaving the excess below the
-// text. In edge mode the next visible horizontal line determines that height.
-export function gridAutoHeight(top, height, min, bounds) {
-  if (bounds.gridLines) {
-    const bottom = top + Math.max(height, min);
-    const line = bounds.gridLines.y.find(({ coordinate }) => coordinate >= bottom);
-    if (line) return line.coordinate - top;
-  }
-  return gridSize(height, min, true);
 }
 
 // An actively moving resize edge (or an anchor of a rotated frame) has a type too.
@@ -262,17 +199,12 @@ export function snapCoordinate(axis, coordinate, kind, widgets, bounds, { distan
 export function snapResizeSize(axis, size, limits, widgets, bounds) {
   const { fixed, direction, min } = limits;
   const proposed = fixed + direction * size;
-  const accept = coordinate => {
-    const next = (coordinate - fixed) * direction;
-    return next >= min - EPSILON && next > 0;
-  };
-  const match = snapCoordinate(axis, proposed, 'edge', widgets, bounds, { accept });
-  if (bounds.gridLines) {
-    const gridMatch = match ? null : snapGridCoordinate(axis, proposed, bounds, { accept });
-    const target = match ?? gridMatch;
-    const snapped = target ? (target.coordinate - fixed) * direction : size;
-    return { size: snapped, match, gridMatch, distance: Math.abs(snapped - size) };
-  }
+  const match = snapCoordinate(axis, proposed, 'edge', widgets, bounds, {
+    accept: coordinate => {
+      const next = (coordinate - fixed) * direction;
+      return next >= min - EPSILON && next > 0;
+    },
+  });
   const snapped = match ? (match.coordinate - fixed) * direction : gridSize(size, min);
   return { size: snapped, match, distance: Math.abs(snapped - size) };
 }
