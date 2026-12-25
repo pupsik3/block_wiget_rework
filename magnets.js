@@ -130,13 +130,10 @@ function snapAxis(axis, proposed, moving, targets, distance, grid) {
   if (best) return best.position;
   if (!grid) return proposed;
 
-  // On each free axis align one point, with a slight preference for major lines.
-  for (const point of movingPoints) {
-    const candidate = nearestGridLine(proposed + point.offset);
-    const option = { ...candidate, position: candidate.coordinate - point.offset };
-    if (preferGrid(option, best)) best = option;
-  }
-  return best?.position ?? proposed;
+  // The grid anchors the top-left of the moving footprint. Centers, baselines
+  // and opposite edges can still snap to widgets or the block above, but must
+  // not pull the leading edge off the grid just because its size is arbitrary.
+  return nearestGridLine(proposed).coordinate;
 }
 
 function alignmentTargets(widgets, bounds) {

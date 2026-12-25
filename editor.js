@@ -1,4 +1,4 @@
-import { alignmentGuides, anchors, blockSpace, gridSize, snapCoordinate, snapPosition, snapResizeSize } from './magnets.js?v=confirmed-grid-1';
+import { alignmentGuides, anchors, blockSpace, gridSize, snapCoordinate, snapPosition, snapResizeSize } from './magnets.js?v=confirmed-grid-2';
 import { anchoredResize, appliedAngle, bearingDelta, pointerBearing, rectCenter, rotationBounds, turnVector } from './rotation.js?v=presentation-6';
 
 const assets = './assets/';
