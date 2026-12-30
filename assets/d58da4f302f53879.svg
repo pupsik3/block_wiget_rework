@@ -1,0 +1,15 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="15" height="21" viewBox="0 0 15 21" fill="none" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<g id="Frame 1968457164">
+<g id="Rectangle 3464350">
+<use xlink:href="#stroke0_0_5256" fill="white"/>
+<mask id="stroke1_0_5256" fill="white">
+<use xlink:href="#stroke0_0_5256"/>
+</mask>
+<path d="M15 7.81305V19C15 20.1046 14.0853 21 12.9807 21H2.01925C0.914682 21 0 20.1046 0 19V2C0 0.89543 0.89543 0 2 0H7.33793C7.87749 0 8.39416 0.218004 8.77063 0.604515L14.4327 6.41757C14.7964 6.79102 15 7.29173 15 7.81305Z" stroke-width="2" stroke="#8991A9" mask="url(#stroke1_0_5256)"/>
+</g>
+<path id="Vector 784" d="M14.3182 7.49998H8.49982C7.94754 7.49998 7.49982 7.05226 7.49982 6.49998V0.499975" stroke-linejoin="bevel" stroke="#8991A9"/>
+</g>
+<defs>
+<path id="stroke0_0_5256" d="M15 19V7.81305C15 7.29173 14.7964 6.79102 14.4327 6.41757L8.77063 0.604515C8.39416 0.218004 7.87749 0 7.33793 0H2C0.89543 0 0 0.89543 0 2V19C0 20.1046 0.914682 21 2.01925 21H12.9807C14.0853 21 15 20.1046 15 19Z"/>
+</defs>
+</svg>

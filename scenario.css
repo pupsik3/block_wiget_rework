@@ -1,0 +1,3 @@
+.system-scenario { color: inherit; text-decoration: none; }
+.system-scenario:not([aria-current]):hover { text-decoration: underline; }
+.system-scenario-unchecked { display: block; width: 12px; height: 12px; box-sizing: border-box; border: 1px solid #d2d6da; border-radius: 50%; }
