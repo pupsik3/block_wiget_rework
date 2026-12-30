@@ -882,7 +882,10 @@ img { display: block; }
 .right-sidebar { pointer-events:auto; }
 .sidebar-tools > .shop-pin { visibility:hidden; }
 .right-sidebar:is(:hover, :focus-within) .shop-pin { visibility:visible; }
-[data-shop-pinned] .canvas-area { right:404px; }
+[data-shop-pinned] .canvas-area { right:calc(var(--canvas-right-inset) + 350px); }
+[data-shop-pinned] .layers-anchor { position:static; }
+[data-shop-pinned] .layers-panel { top:0; bottom:8px; right:54px; box-shadow:none; display:flex; flex-direction:column; }
+[data-shop-pinned] .layers-panel .layers-tree { max-height:none; min-height:0; }
 .shop-trigger[data-active] { background:#f9f9f9; }
 .shop-drop-preview { position:absolute; pointer-events:none; z-index:calc(var(--widget-count) + 6); border:1px solid var(--accent); border-radius:2px; }
 .shop-drag-badge { position:absolute; pointer-events:none; z-index:calc(var(--widget-count) + 7); display:flex; align-items:center; gap:6px; min-width:159px; height:32px; border-radius:8px; padding:2px 8px; background:white; font-size:14px; color:#000; }

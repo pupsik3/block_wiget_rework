@@ -1142,15 +1142,6 @@ function setLayersOpen(open) {
   if (open) renderLayers();
 }
 
-layersAnchor.addEventListener('pointerenter', () => setLayersOpen(true));
-layersAnchor.addEventListener('pointerleave', () => setLayersOpen(false));
-layersTrigger.addEventListener('focus', () => {
-  if (layersTrigger.matches(':focus-visible')) setLayersOpen(true);
-});
-layersAnchor.addEventListener('focusout', (event) => {
-  if (event.relatedTarget && !layersAnchor.matches(':hover') && !layersAnchor.contains(event.relatedTarget)) setLayersOpen(false);
-});
-
 function toggleLayer(id) {
   if (collapsedLayers.delete(id)) {
     renderLayers();
@@ -3021,15 +3012,29 @@ function closeShop() {
   if(shopPinned)return;
   shopOpen=false; shopDismissed=true; syncShop();
 }
-shopTrigger.addEventListener('pointerenter',()=>{if(!shopDrag?.started){shopDismissed=false;openShop();}});
+function openLayers() {
+  if(gesture||shopDrag?.started)return;
+  shopOpen=false; shopDismissed=true;
+  syncShop();
+  setLayersOpen(true);
+}
+shopTrigger.addEventListener('pointerenter',()=>{if(!shopPinned&&!shopDrag?.started){shopDismissed=false;openShop();}});
 shopTrigger.addEventListener('click',()=>{shopDismissed=false;openShop();});
-shopRail.addEventListener('pointerleave',()=>{shopDismissed=false;if(!shopPinned){shopOpen=false;syncShop();}});
+layersAnchor.addEventListener('pointerenter',()=>{if(!shopPinned)openLayers();});
+layersAnchor.addEventListener('pointerleave',()=>{if(!shopPinned)setLayersOpen(false);});
+layersTrigger.addEventListener('click',openLayers);
+layersTrigger.addEventListener('focus',()=>{if(!shopPinned&&layersTrigger.matches(':focus-visible'))openLayers();});
+layersAnchor.addEventListener('focusout',event=>{
+  if(!shopPinned&&event.relatedTarget&&!layersAnchor.matches(':hover')&&!layersAnchor.contains(event.relatedTarget))setLayersOpen(false);
+});
+shopRail.addEventListener('pointerleave',()=>{shopDismissed=false;if(!shopPinned){shopOpen=false;setLayersOpen(false);syncShop();}});
 shopPin.addEventListener('click',()=>{
-  if (!shopOpen) {
+  if (!shopOpen && layersPanel.hidden) {
     shopDismissed=false;
     openShop();
   }
   shopPinned=!shopPinned; shopWide=!shopPinned;
+  if(!shopPinned&&!layersAnchor.matches(':hover'))setLayersOpen(false);
   shopCategory='all';renderShop();syncShop();fitCanvas();
 });
 shopView.addEventListener('click',()=>{shopWide=!shopWide;if(!shopWide)shopCategory='all';renderShop();syncShop();});
@@ -3038,7 +3043,6 @@ shopNav.addEventListener('click',event=>{
   const category=event.target.closest('[data-shop-category]');
   if(category){shopCategory=category.dataset.shopCategory;renderShop();}
 });
-layersTrigger.addEventListener('pointerenter',()=>{if(!shopPinned)closeShop();});
 document.addEventListener('pointerdown',event=>{if(shopOpen&&!shopPinned&&!shopRail.contains(event.target))closeShop();});
 renderShop();
 syncShop();
